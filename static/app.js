@@ -43,6 +43,11 @@ const STATUS_FILTERS = [
   ['zaplaceno', 'Zaplacené'],
   ['storno', 'Stornované'],
 ];
+const KIND_FILTERS = [
+  ['vse', 'Faktury i zálohové'],
+  ['faktury', 'Jen faktury'],
+  ['zalohy', 'Jen zálohové faktury'],
+];
 
 // ---------- pomocné ----------
 
@@ -162,6 +167,9 @@ const depositOf = p => ({ id: p.id, number: p.number, paid_date: p.paid_date, am
 const invoiceName = inv => `${isProforma(inv) ? 'Zálohová faktura' : 'Faktura'} ${inv.number}`;
 const missingSettings = s => !s.name || !s.ico || !s.account;
 
+// PDF vytváří appka z údajů faktury, kromě převzatých faktur s původním PDF.
+const makesPdf = inv => !inv.imported || inv.pdf_from_data;
+
 async function storePdf(inv) {
   return api(`invoices/${inv.id}/pdf`, { method: 'PUT', body: await invoicePdfBlob(inv) });
 }
@@ -258,12 +266,19 @@ function invoiceRows(rows, { selectable = false } = {}) {
     <tr data-href="#/faktura/${i.id}" data-id="${i.id}">
       ${selectable ? `<td class="sel"><label><input type="checkbox" data-select="${i.id}" aria-label="Vybrat fakturu ${esc(i.number)}"></label></td>` : ''}
       <td class="strong nowrap"><a href="#/faktura/${i.id}" style="color:inherit">${esc(i.number)}</a>${isProforma(i) ? '<span class="tag">záloha</span>' : ''}${i.imported ? '<span class="tag hide-sm">převzatá</span>' : ''}</td>
-      <td>${esc(i.customer.name)}<div class="show-sm">${statusLabel(i)}</div></td>
+      <td>${esc(i.customer.name)}${depositNote(i)}<div class="show-sm">${statusLabel(i)}</div></td>
       <td class="nowrap hide-sm">${Fmt.date(i.issue_date)}</td>
       <td class="nowrap hide-sm">${Fmt.date(i.due_date)}</td>
       <td class="num">${Fmt.money(i.total)}</td>
       <td class="hide-sm">${statusLabel(i)}</td>
     </tr>`).join('');
+}
+/** U zaplacené zálohy v seznamu: na které faktuře je odečtená, nebo že ji ještě čeká vyúčtování. */
+function depositNote(i) {
+  if (!isProforma(i) || i.status !== 'paid') return '';
+  return i.settled_by
+    ? `<div class="muted">Odečtená na faktuře ${esc(i.settled_by.number)}</div>`
+    : '<div class="muted">Zaplacená, čeká na konečnou fakturu</div>';
 }
 function invoiceTable(rows, opts = {}) {
   return `
@@ -609,8 +624,10 @@ async function viewInvoices(params) {
       rok: params.get('rok') || (invoices.some(i => i.issue_date.startsWith(thisYear)) || !invoices.length ? thisYear : 'vse'),
       mesic: params.get('mesic') || '',
       stav: STATUS_FILTERS.some(([k]) => k === params.get('stav')) ? params.get('stav') : 'vse',
+      druh: KIND_FILTERS.some(([k]) => k === params.get('druh')) ? params.get('druh') : 'vse',
       q: params.get('q') || '',
     };
+    const hasProformas = invoices.some(isProforma);
     const selected = new Set();
     const chosen = () => invoices.filter(i => selected.has(i.id));
 
@@ -619,12 +636,13 @@ async function viewInvoices(params) {
         <h1>Faktury</h1>
         <div class="actions">
           <a class="btn" href="#/prijem/novy">Příjem bez faktury</a>
-          <a class="btn primary" href="#/faktura/nova">Nová faktura</a>
+          <a class="btn primary" id="new-invoice" href="#/faktura/nova">Nová faktura</a>
         </div>
       </div>
       <div class="toolbar">
         <div class="segmented" role="group" aria-label="Stav">${STATUS_FILTERS.map(([k, label]) => `<button type="button" data-stav="${k}" aria-pressed="false">${label}</button>`).join('')}</div>
         <span class="spacer"></span>
+        ${hasProformas ? `<select id="druh" aria-label="Druh faktury">${KIND_FILTERS.map(([k, label]) => `<option value="${k}">${label}</option>`).join('')}</select>` : ''}
         <select id="rok" aria-label="Rok">${['vse', ...years].map(y => `<option value="${y}">${y === 'vse' ? 'Všechny roky' : y}</option>`).join('')}</select>
         <select id="mesic" aria-label="Měsíc"><option value="">Celý rok</option>${MONTHS.map((m, i) => `<option value="${i + 1}">${capitalize(m)}</option>`).join('')}</select>
         <input id="search" type="search" placeholder="Hledat…" aria-label="Hledat číslo nebo odběratele" autocomplete="off" spellcheck="false">
@@ -641,9 +659,13 @@ async function viewInvoices(params) {
     $('#rok').value = f.rok;
     $('#mesic').value = f.mesic;
     $('#search').value = f.q;
+    if (!hasProformas) f.druh = 'vse';
+    else $('#druh').value = f.druh;
 
     const matches = i => {
       const [cls] = statusOf(i);
+      if (f.druh === 'faktury' && isProforma(i)) return false;
+      if (f.druh === 'zalohy' && !isProforma(i)) return false;
       if (f.rok !== 'vse' && !i.issue_date.startsWith(f.rok)) return false;
       if (f.mesic && Number(i.issue_date.slice(5, 7)) !== Number(f.mesic)) return false;
       if (f.stav === 'ceka' && i.status !== 'issued') return false;
@@ -655,7 +677,7 @@ async function viewInvoices(params) {
     };
     const syncUrl = () => {
       const p = new URLSearchParams();
-      for (const [k, v] of Object.entries(f)) if (v && !(k === 'stav' && v === 'vse')) p.set(k, v);
+      for (const [k, v] of Object.entries(f)) if (v && !((k === 'stav' || k === 'druh') && v === 'vse')) p.set(k, v);
       setHash(`#/faktury?${p}`);
     };
     const updateBulk = () => {
@@ -680,6 +702,9 @@ async function viewInvoices(params) {
         b.setAttribute('aria-pressed', String(b.dataset.stav === f.stav));
       });
       for (const id of [...selected]) if (!rows.some(r => r.id === id)) selected.delete(id);
+      const newBtn = $('#new-invoice'); // u filtru záloh rovnou nová zálohová faktura
+      newBtn.href = f.druh === 'zalohy' ? '#/faktura/nova?druh=zaloha' : '#/faktura/nova';
+      newBtn.textContent = f.druh === 'zalohy' ? 'Nová zálohová faktura' : 'Nová faktura';
       $('#list').innerHTML = rows.length
         ? invoiceTable(rows, { selectable: true, footer: listFooter(rows) })
         : `<div class="empty">${invoices.length ? 'Žádná faktura neodpovídá filtru.' : 'Zatím tu nejsou žádné faktury.<br><a class="btn primary" href="#/faktura/nova">Vystavit první fakturu</a>'}</div>`;
@@ -694,6 +719,11 @@ async function viewInvoices(params) {
     }));
     $('#rok').onchange = e => {
       f.rok = e.target.value;
+      syncUrl();
+      draw();
+    };
+    if (hasProformas) $('#druh').onchange = e => {
+      f.druh = e.target.value;
       syncUrl();
       draw();
     };
@@ -740,7 +770,7 @@ function listFooter(rows) {
 
 async function viewInvoice(params, id) {
   let inv = await api('invoices/' + id);
-  if (!inv.pdf_file && !inv.imported) {
+  if (!inv.pdf_file && makesPdf(inv)) {
     await storePdf(inv);
     inv = await api('invoices/' + id);
   }
@@ -781,7 +811,9 @@ async function viewInvoice(params, id) {
               ${inv.status === 'paid' ? `<dt><label for="paid-date" style="font-weight:400">Zaplaceno dne</label></dt><dd><input type="date" id="paid-date" value="${esc(inv.paid_date)}"></dd>` : ''}
             </dl>
           </div>
-          ${inv.imported ? '<p class="hint" style="margin:0 4px 12px">Převzatá faktura – zobrazuje se původní PDF.</p>' : ''}
+          ${inv.imported ? `<p class="hint" style="margin:0 4px 12px">${inv.pdf_from_data
+            ? 'Převzatá faktura. Původní PDF nemáš, tohle je vytvořené z převzatých údajů.'
+            : 'Převzatá faktura – zobrazuje se původní PDF.'}</p>` : ''}
           <div class="side-actions">
             ${url ? '<button class="btn ghost" data-act="reveal">Ukázat ve Finderu</button>' : ''}
             ${inv.status === 'paid' ? '<button class="btn ghost" data-act="unpaid">Vrátit mezi nezaplacené</button>' : ''}
@@ -797,7 +829,7 @@ async function viewInvoice(params, id) {
     const setStatus = async (status, paidDate) => {
       const updated = await api(`invoices/${inv.id}/status`, { method: 'POST', body: { status, paid_date: paidDate } });
       // Stornovaná faktura má v PDF vodoznak, proto se při změně storna PDF přegeneruje.
-      if (!updated.imported && (status === 'cancelled') !== (inv.status === 'cancelled')) await storePdf(updated);
+      if (makesPdf(updated) && (status === 'cancelled') !== (inv.status === 'cancelled')) await storePdf(updated);
       router(false);
     };
     const actions = {
@@ -1190,7 +1222,7 @@ function renderInvoiceForm(inv, id, settings, contacts, others, offered = [], nu
         body.paid_date = els.is_paid.checked ? els.paid_date.value : null;
       }
       const saved = await api(id ? `invoices/${id}` : 'invoices', { method: id ? 'PUT' : 'POST', body });
-      if (!saved.imported) await storePdf(saved);
+      if (makesPdf(saved)) await storePdf(saved);
       leaveGuard = null;
       toast(id ? 'Faktura uložena' : `${invoiceName(saved)} vystavena`);
       location.hash = `#/faktura/${saved.id}`;

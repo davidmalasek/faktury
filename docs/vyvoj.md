@@ -13,6 +13,7 @@ git clone https://github.com/davidmalasek/faktury && cd faktury
 python3 server.py --open                  # ruční spuštění v prohlížeči
 python3 -m unittest discover tests        # testy
 python3 import_data.py soubor.json --zkouska   # import starých faktur i s PDF (formát popsán v souboru)
+python3 import_data.py vydane.xml zalohove.xml --zkouska   # import z XML exportu Pohody / mPohody
 ```
 
 Bez závislostí: backend na standardní knihovně Pythonu a frontend v čistém JavaScriptu.

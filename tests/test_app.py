@@ -173,6 +173,8 @@ class DataTests(TempData):
                              (f"{YEAR}0003", f"{YEAR}-06-09")), f"{YEAR}0009")
         self.assertEqual(nxt((f"FV-{last}-012", f"{last}-12-01")), f"FV-{YEAR}-001")
         self.assertEqual(nxt(("123", f"{last}-12-01")), "124")
+        # staré číslo převzaté z jiného programu řadu nepřebije
+        self.assertEqual(nxt(("24800007", "2024-11-22"), (f"{YEAR}0011", f"{YEAR}-11-07")), f"{YEAR}0012")
 
     def test_proforma_has_own_number_series(self):
         with db.open_data(True) as data:
@@ -331,6 +333,62 @@ class DataTests(TempData):
         log = import_data.run(spec)  # druhý import nic nezdvojí
         self.assertEqual(len(self.stored()["invoices"]), 1)
         self.assertTrue(any("přeskakuji" in line for line in log))
+
+    def pohoda_xml(self, name, docs):
+        """XML export z Pohody: docs = [(druh, číslo, vystaveno, splatnost, položky, odečtené zálohy, k úhradě)]."""
+        out = []
+        for kind, number, issue, due, items, deposits, to_pay in docs:
+            lines = "".join(f"""<inv:invoiceItem><inv:text>{text}</inv:text><inv:quantity>{qty}</inv:quantity>
+                <inv:homeCurrency><typ:unitPrice>{price}</typ:unitPrice><typ:price>{qty * price}</typ:price></inv:homeCurrency>
+                </inv:invoiceItem>""" for text, qty, price in items)
+            lines += "".join(f"""<inv:invoiceAdvancePaymentItem><inv:sourceDocument><typ:number>{n}</typ:number></inv:sourceDocument>
+                <inv:homeCurrency><typ:price>-{amount}</typ:price></inv:homeCurrency></inv:invoiceAdvancePaymentItem>"""
+                             for n, amount in deposits)
+            out.append(f"""<dat:dataPackItem><inv:invoice><inv:invoiceHeader>
+                <inv:invoiceType>{kind}</inv:invoiceType><inv:number><typ:numberRequested>{number}</typ:numberRequested></inv:number>
+                <inv:date>{issue}</inv:date><inv:dateDue>{due}</inv:dateDue><inv:text>Fakturuji Vám služby dle Vaší objednávky:</inv:text>
+                <inv:partnerIdentity><typ:address><typ:company>Odběratel s.r.o.</typ:company><typ:name>Jan Novák</typ:name>
+                <typ:city>Praha</typ:city><typ:zip>11000</typ:zip><typ:ico>12345678</typ:ico><typ:country><typ:ids>CZ</typ:ids></typ:country>
+                </typ:address></inv:partnerIdentity></inv:invoiceHeader><inv:invoiceDetail>{lines}</inv:invoiceDetail>
+                <inv:invoiceSummary><inv:homeCurrency><typ:priceNone>{to_pay}</typ:priceNone></inv:homeCurrency></inv:invoiceSummary>
+                </inv:invoice></dat:dataPackItem>""")
+        path = Path(self.tmp.name) / name
+        path.write_text(f"""<?xml version="1.0" encoding="utf-8"?>
+            <dat:dataPack xmlns:dat="http://www.stormware.cz/schema/version_2/data.xsd"
+              xmlns:inv="http://www.stormware.cz/schema/version_2/invoice.xsd"
+              xmlns:typ="http://www.stormware.cz/schema/version_2/type.xsd">{"".join(out)}</dat:dataPack>""", encoding="utf-8")
+        return path
+
+    def test_import_pohoda_with_deposits(self):
+        invoices = self.pohoda_xml("vydane.xml", [
+            ("issuedInvoice", "22800003", "2022-11-08", "2022-11-18",
+             [("Web", 1, 3000), ("", 2.5, 400)], [("22900001", 1000)], 3000),
+        ])
+        advances = self.pohoda_xml("zalohove.xml", [
+            ("issuedAdvanceInvoice", "22900001", "2022-09-01", "2022-09-11", [("Záloha na web", 1, 1000)], [], 1000),
+        ])
+        import_data.run([invoices, advances])  # zálohová faktura se převezme první, i když je až druhá
+        data = self.stored()
+        advance, final = sorted(data["invoices"], key=lambda i: i["number"], reverse=True)
+        self.assertEqual((advance["kind"], advance["status"], advance["paid_date"]), ("proforma", "paid", "2022-09-11"))
+        self.assertEqual(final["deposits"], [{"id": advance["id"], "number": "22900001", "paid_date": "2022-09-11", "amount": 1000.0}])
+        self.assertEqual((final["total"], db.to_pay(final)), (4000.0, 3000.0))
+        self.assertEqual(final["items"][1]["description"], "Služby dle Vaší objednávky")  # položka bez popisu
+        self.assertEqual(final["customer"]["zip"], "110 00")
+        self.assertTrue(final["imported"] and final["pdf_from_data"])
+        self.assertEqual(len(data["contacts"]), 1)
+        with db.open_data() as d:  # stará čísla z Pohody nepřebijí letošní řadu
+            self.assertEqual((db.next_number(d), db.next_number(d, proforma=True)), (f"{YEAR}0001", f"Z{YEAR}0001"))
+
+    def test_import_pohoda_checks_sums_and_missing_deposit(self):
+        wrong = self.pohoda_xml("spatne.xml", [("issuedInvoice", "1", "2022-01-01", "2022-01-11", [("Web", 1, 3000)], [], 2999)])
+        with self.assertRaisesRegex(ValueError, "nesedí"):
+            import_data.run(wrong)
+        alone = self.pohoda_xml("bez-zalohy.xml", [
+            ("issuedInvoice", "2", "2022-01-01", "2022-01-11", [("Web", 1, 3000)], [("Z9", 1000)], 2000)])
+        with self.assertRaisesRegex(ValueError, "zálohová faktura Z9 chybí"):
+            import_data.run(alone)
+        self.assertEqual(self.stored()["invoices"], [])
 
     def test_import_checks_total(self):
         spec = Path(self.tmp.name) / "import.json"

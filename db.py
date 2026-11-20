@@ -680,7 +680,7 @@ def store_pdf(data, iid, content):
 def attach_original_pdf(data, iid, source):
     """Přiloží původní PDF převzaté faktury (zkopíruje ho do archivu)."""
     inv = get_invoice(data, iid)
-    name = pdf_name(inv["number"], inv["issue_date"])
+    name = pdf_name(inv["number"], inv["issue_date"], is_proforma(inv))
     path = ARCHIV / name
     path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, path)
@@ -799,15 +799,18 @@ def _number_parts(number, year):
 def next_number(data, proforma=False):
     """Navrhne další číslo faktury podle formátu dosavadních faktur.
     Řada s rokem v čísle začíná každý rok od 1, řada bez roku pokračuje dál.
+    Počítá se jen s doklady z letoška a loňska, aby řadu nepřebila čísla převzatá ze starého
+    programu (třeba 24800007 z Pohody).
     Zálohové faktury mají vlastní řadu; první záloha převezme formát faktur s předponou Z."""
     year = str(date.today().year)
     every = sorted(data["invoices"], key=lambda i: (i["issue_date"], i["id"]))
     rows = [i for i in every if is_proforma(i) == proforma]
-    if proforma and not rows:
+    recent = [i for i in rows if i["issue_date"][:4] >= str(int(year) - 1)]
+    if proforma and not recent:
         first = _first_number([i for i in every if not is_proforma(i)], year)
         return _free_number(PROFORMA_PREFIX + first, year, {r["number"] for r in every})
     best = None
-    for r in rows:
+    for r in recent:
         y = r["issue_date"][:4]
         parts = _number_parts(r["number"], y)
         if not parts or (y in r["number"] and y != year):

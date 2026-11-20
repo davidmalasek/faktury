@@ -38,3 +38,5 @@ Konečnou fakturu vystavíš z detailu zaplacené zálohy tlačítkem **Vystavit
 Záloh může být na jedné faktuře víc. Z detailu zálohy se rovnou odečtou všechny zaplacené a neodečtené zálohy téhož odběratele (které nepatří k zakázce, odškrtneš) a faktura převezme jejich položky, které pak upravíš podle skutečnosti. Nezaplacené zálohy formulář ukáže, ale odečíst jdou až po zaplacení.
 Konečná faktura obsahuje celou částku (ta se počítá do vyfakturovaného a obratu), zaplacené zálohy se na ní odečtou a QR platba je jen na zbytek. Do příjmů se pak započítá jen ten zbytek. Když zálohy pokryjí celou částku, faktura je rovnou zaplacená.
 Odečtenou zálohu nejde smazat, stornovat ani vrátit mezi nezaplacené, dokud ji z konečné faktury neodebereš. Stornem konečné faktury se záloha uvolní pro jinou.
+
+V seznamu **Faktury** zobrazíš jen zálohové faktury přepínačem **Jen zálohové faktury** vedle výběru roku. U každé zaplacené zálohy je vidět, na které faktuře je odečtená, nebo že ještě čeká na konečnou fakturu.
