@@ -1,0 +1,155 @@
+"""Testy výpočtu daně a pojistného (funkce yearlyDues ve static/app.js).
+
+Výpočet je v JavaScriptu, protože ho dělá prohlížeč. Test z app.js vyřízne jen potřebné konstanty
+a funkce a spustí je v JavaScriptCore, který je na každém Macu (`osascript -l JavaScript`, stejný
+engine jako okno Faktur). Mimo Mac použije Node.js, když je nainstalovaný, jinak se testy přeskočí.
+Celá app.js se nespouští, protože hned při načtení sahá na stránku (document, fetch).
+"""
+import json
+import re
+import shutil
+import subprocess
+import sys
+import unittest
+from fractions import Fraction
+from math import ceil, floor
+from pathlib import Path
+
+APP_JS = Path(__file__).resolve().parent.parent / "static" / "app.js"
+NEEDED = ("EXPENSE_CAPS", "SOCIAL_LIMITS", "TAX_RATE", "TAX_CREDIT", "HEALTH_RATE", "SOCIAL_RATE",
+          "SOCIAL_BASE", "round2", "ceilKc", "socialMaxIncome", "yearlyDues")
+
+
+def js_runner():
+    if sys.platform == "darwin" and shutil.which("osascript"):
+        return ["osascript", "-l", "JavaScript", "-e"]
+    if shutil.which("node"):
+        return ["node", "-p"]
+    return None
+
+
+RUNNER = js_runner()
+
+
+def extract(src, name):
+    """Definice `const NAME = …;` nebo `function name(…) { … }` z app.js (styl souboru: funkce končí `}` na začátku řádku)."""
+    m = re.search(rf"^(const|function) {name}\b", src, re.M)
+    if not m:
+        raise AssertionError(f"{name} v app.js chybí")
+    lines = []
+    for line in src[m.start():].splitlines():
+        lines.append(line)
+        if (m.group(1) == "function" and line == "}") or (m.group(1) == "const" and re.search(r";\s*(//.*)?$", line)):
+            return "\n".join(lines)
+    raise AssertionError(f"konec definice {name} nenalezen")
+
+
+def run_js(expr):
+    """Vyhodnotí výraz nad vyříznutými definicemi z app.js a vrátí výsledek JSON.stringify."""
+    src = APP_JS.read_text(encoding="utf-8")
+    script = "\n".join(extract(src, n) for n in NEEDED) + f"\nJSON.stringify({expr})"
+    out = subprocess.run(RUNNER + [script], capture_output=True, text=True, timeout=60, check=True)
+    return json.loads(out.stdout)
+
+
+def dues(cases):
+    """cases: [(přijato, paušál %, rozhodná částka)] → výsledky yearlyDues ve stejném pořadí (jedno spuštění JS)."""
+    return run_js(f"{json.dumps(cases)}.map(([r, rate, limit]) => yearlyDues(r, rate, limit))")
+
+
+# Rozhodné částky pro vedlejší činnost (ČSSZ) a sleva na poplatníka, se kterými testy počítají.
+LIMITS = {2025: 111736, 2026: 117521, 2027: 123992}
+L2026 = LIMITS[2026]
+
+
+@unittest.skipIf(RUNNER is None, "chybí JavaScript (osascript na Macu nebo node)")
+class YearlyDuesTests(unittest.TestCase):
+    def check(self, cases):
+        """cases: [((přijato, paušál, limit), {očekávané hodnoty})]."""
+        results = dues([args for args, _ in cases])
+        for (args, expected), got in zip(cases, results):
+            with self.subTest(prijato=args[0], pausal=args[1], limit=args[2]):
+                self.assertEqual({k: got[k] for k in expected}, expected)
+
+    def test_constants(self):
+        got = run_js("{ limits: SOCIAL_LIMITS, credit: TAX_CREDIT, caps: EXPENSE_CAPS, rates: [TAX_RATE, HEALTH_RATE, SOCIAL_RATE, SOCIAL_BASE] }")
+        self.assertEqual({int(k): v for k, v in got["limits"].items()}, LIMITS)
+        self.assertEqual(got["credit"], 30840)
+        self.assertEqual(got["caps"], {"40": 800000, "60": 1200000, "80": 1600000})
+        self.assertEqual(got["rates"], [15, 13.5, 29.2, 55])
+
+    def test_flat_rate_expenses(self):
+        """Paušály 80, 60 a 40 %, vedlejší činnost nad rozhodnou částkou za rok 2026."""
+        self.check([
+            # 60 %: zisk 120 000, daň 18 000 pokryje sleva; zdravotní 13,5 % ze 60 000; sociální 29,2 % ze 66 000
+            ((300000, 60, L2026), {"profit": 120000, "base": 120000, "tax": 0, "health": 8100, "social": 19272, "over": True}),
+            # 80 %: zisk 200 000, daň 30 000 pořád pod slevou
+            ((1000000, 80, L2026), {"profit": 200000, "tax": 0, "health": 13500, "social": 32120, "over": True}),
+            # 40 %: zisk 300 000, daň 45 000 − 30 840
+            ((500000, 40, L2026), {"profit": 300000, "tax": 14160, "health": 20250, "social": 48180, "over": True}),
+        ])
+
+    def test_expense_caps(self):
+        """Paušál má roční strop: 60 % nejvýš 1 200 000 Kč, 80 % nejvýš 1 600 000 Kč."""
+        self.check([
+            ((2500000, 60, L2026), {"profit": 1300000, "tax": 164160, "health": 87750, "social": 208780}),
+            ((2100000, 80, L2026), {"profit": 500000, "tax": 44160, "health": 33750, "social": 80300}),
+            ((2000000, 40, L2026), {"profit": 1200000, "tax": 149160}),
+        ])
+
+    def test_actual_expenses_count_as_zero(self):
+        """„Skutečné výdaje“ (paušál 0): appka výdaje nezná, takže počítá ze všech příjmů (horní odhad)."""
+        self.check([
+            ((250000, 0, L2026), {"profit": 250000, "tax": 6660, "health": 16875, "social": 40150, "over": True}),
+            ((L2026 - 1, 0, L2026), {"profit": L2026 - 1, "social": 0, "over": False}),
+            ((L2026, 0, L2026), {"profit": L2026, "over": True}),
+        ])
+
+    def test_rounding(self):
+        """Základ daně dolů na stovky, daň a pojistné na koruny nahoru, vyměřovací základ na koruny nahoru."""
+        self.check([
+            # zisk 240 000,60 → základ 240 000; zdravotní 16 200,04 → 16 201; VZ 132 000,33 → 132 001 → 38 544,29 → 38 545
+            ((400001, 40, L2026), {"profit": 240000.6, "base": 240000, "tax": 5160, "health": 16201, "social": 38545}),
+            # sleva na poplatníka pokryje daň přesně do základu 205 600 Kč
+            ((514000, 60, 0), {"profit": 205600, "tax": 0}),
+            ((514250, 60, 0), {"profit": 205700, "tax": 15}),
+        ])
+
+    def test_main_activity_and_nothing(self):
+        """Bez rozhodné částky (hlavní činnost) appka sociální pojištění nepočítá; bez příjmů je všechno 0."""
+        self.check([
+            ((1000000, 60, 0), {"profit": 400000, "tax": 29160, "health": 27000, "social": 0, "over": False}),
+            ((0, 60, L2026), {"profit": 0, "base": 0, "tax": 0, "health": 0, "social": 0, "over": False}),
+        ])
+
+    def test_social_limit_side_activity(self):
+        """Sociální pojištění u vedlejší činnosti 2025–2027: platí se, když zisk dosáhne rozhodné částky.
+        Přímo pod hranicí (zisk nejvýš rozhodná částka − 1 Kč) se neplatí, od zisku rovného rozhodné
+        částce ano. Mezi tím je pásmo do 2 Kč příjmů, kde rozhoduje zaokrouhlení výdajů v přiznání;
+        appka v něm varuje raději dřív (počítá s pojištěním)."""
+        cases, expected = [], []
+        for year, limit in LIMITS.items():
+            for rate in (0, 40, 60, 80):
+                share = 1 - Fraction(rate, 100)
+                below = floor((limit - 1) / share)  # nejvyšší příjem se ziskem <= limit − 1
+                at = ceil(limit / share)  # nejnižší příjem se ziskem >= limit
+                cases += [(below, rate, limit), (at, rate, limit)]
+                expected += [(year, rate, below, False), (year, rate, at, True)]
+        for (year, rate, received, over), got in zip(expected, dues(cases)):
+            with self.subTest(rok=year, pausal=rate, prijato=received):
+                self.assertEqual(got["over"], over)
+                self.assertEqual(got["social"] > 0, over)
+        # příklad za rok 2026 při 60 %: do 293 800 Kč příjmů se neplatí, od 293 803 Kč ano
+        self.assertEqual(floor(Fraction(L2026 - 1) / Fraction(2, 5)), 293800)
+        self.assertEqual(ceil(Fraction(L2026) / Fraction(2, 5)), 293803)
+
+
+class ExtractTests(unittest.TestCase):
+    def test_extract_stops_at_end_of_definition(self):
+        src = "const A = { x: 1 }; // pozn.\nconst B = 2;\nfunction f(a) {\n  if (a) {\n    return 1;\n  }\n}\nconst C = 3;\n"
+        self.assertEqual(extract(src, "A"), "const A = { x: 1 }; // pozn.")
+        self.assertEqual(extract(src, "f"), "function f(a) {\n  if (a) {\n    return 1;\n  }\n}")
+
+
+if __name__ == "__main__":
+    unittest.main()
