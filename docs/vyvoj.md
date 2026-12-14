@@ -18,6 +18,7 @@ python3 import_data.py vydane.xml zalohove.xml --zkouska   # import z XML export
 
 Bez závislostí: backend na standardní knihovně Pythonu a frontend v čistém JavaScriptu.
 PDF vytváří knihovna pdfmake, přibalená ve `static/vendor`.
+Výpočet daně a pojistného (`yearlyDues` v `static/app.js`) testuje `tests/test_dane_js.py`: z app.js vyřízne potřebné konstanty a funkce a spustí je v JavaScriptCore přes `osascript -l JavaScript` (je na každém Macu, stejný engine jako okno appky). Mimo Mac použije Node.js, když je nainstalovaný, jinak se tyto testy přeskočí.
 Testovací data: `FAKTURY_DATA=/jina/slozka FAKTURY_PORT=8799 python3 server.py`. Do iCloudu se zálohují, jen když nastavíš `FAKTURY_ICLOUD`, a do sdílené složky propojených aplikací se zapíšou, jen když nastavíš `PROPOJENI_DIR`.
 
 Vzhled, technika i texty jsou společné pro všechny propojené aplikace a popisuje je [styl.md](styl.md).
