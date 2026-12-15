@@ -19,6 +19,8 @@ python3 import_data.py vydane.xml zalohove.xml --zkouska   # import z XML export
 Bez závislostí: backend na standardní knihovně Pythonu a frontend v čistém JavaScriptu.
 PDF vytváří knihovna pdfmake, přibalená ve `static/vendor`.
 Výpočet daně a pojistného (`yearlyDues` v `static/app.js`) testuje `tests/test_dane_js.py`: z app.js vyřízne potřebné konstanty a funkce a spustí je v JavaScriptCore přes `osascript -l JavaScript` (je na každém Macu, stejný engine jako okno appky). Mimo Mac použije Node.js, když je nainstalovaný, jinak se tyto testy přeskočí.
+Přehled pro ČSSZ staví `podani.py` (jen `xml.etree.ElementTree`) a počítá ho po řádcích formuláře podle Zadání pro programátory od ČSSZ. Společný základ pro přehled i budoucí přiznání je v `dane.py`: `tax_base` (dílčí základ daně § 7 v celých korunách) a `activity_months`. Endpoint je `GET /api/podani/cssz?rok=2026` (s `&nahled=1` vrátí JSON s řádky a kontrolním seznamem).
+Testy `tests/test_podani.py` kontrolují XML proti schématům a vzorovým XML od ČSSZ v `tests/fixtures` malým vlastním validátorem (validátor XSD ve standardní knihovně není) a řádky proti vzoru `OSVC26`. `tests/test_dane_js.py` hlídá, že `podani.py` a `yearlyDues` vyjdou stejně.
 Testovací data: `FAKTURY_DATA=/jina/slozka FAKTURY_PORT=8799 python3 server.py`. Do iCloudu se zálohují, jen když nastavíš `FAKTURY_ICLOUD`, a do sdílené složky propojených aplikací se zapíšou, jen když nastavíš `PROPOJENI_DIR`.
 
 Vzhled, technika i texty jsou společné pro všechny propojené aplikace a popisuje je [styl.md](styl.md).
@@ -70,5 +72,7 @@ Ve vývojové kopii z gitu se aktualizace neinstalují, aby nepřepsaly rozděla
 Jak se počítá daň a pojištění, popisuje [dane.md](dane.md). Sazby a limity jsou na začátku `static/app.js` a je potřeba je každý rok zkontrolovat:
 - doplnit rozhodnou částku pro sociální pojištění do `SOCIAL_LIMITS` (zveřejňuje se na podzim předchozího roku: 2,4násobek průměrné mzdy zaokrouhlený nahoru, 2027: 123 992 Kč),
 - od roku 2027 se má vrátit sleva na studenta 4 020 Kč. Až bude platit, je potřeba ji přičíst k `TAX_CREDIT`.
+
+- v `podani.py` doplnit do `CSSZ_FORMS` nový formulář přehledu ČSSZ (jmenný prostor, rozhodná částka, minima a stropy, lhůty). ČSSZ ho zveřejňuje na cssz.gov.cz → Definice e-Podání OSVČ, obvykle v prosinci nebo v lednu. Schéma a vzorové XML ulož do `tests/fixtures` a porovnej s předchozím ročníkem (`diff`), schéma se mezi roky skoro nemění.
 
 Hranice upozornění na limity (75 % a 90 %) jsou v `static/charts.js` (`LIMIT_WARN`, `LIMIT_BAD`).

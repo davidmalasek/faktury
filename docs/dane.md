@@ -11,7 +11,7 @@ Přijaté platby za rok ukazuje nahoře v Přehledu číslo **Příjmy**: zaplac
 
 Počítá se jen s příjmy z podnikání. Jiné příjmy (třeba brigáda), skutečné výdaje a sazba daně 23 % pro velmi vysoké příjmy se nezohledňují.
 
-> Částky jsou orientační a platí pro roky 2025 až 2027. Daňové přiznání ani přehledy pro pojišťovny appka nevyplní a nenahrazuje účetní ani daňového poradce.
+> Částky jsou orientační a platí pro roky 2025 až 2027. Daňové přiznání appka nevyplní, přehled pro ČSSZ jen připraví (viz níže) a nenahrazuje účetní ani daňového poradce.
 
 ## Upozornění na limity
 
@@ -22,6 +22,17 @@ Upozornění jsou nahoře v Přehledu (za letošek), v měřácích a ve formul�
 
 Od 1. ledna je nahoře v Přehledu, do kdy podat přiznání za minulý rok. Lhůta platí každý rok stejně: elektronicky do 1. 5. (OSVČ má datovou schránku, takže podává elektronicky), a když připadne na víkend nebo svátek, posune se na nejbližší pracovní den. Ve stejné lhůtě se platí daň.
 Měsíc před termínem se připomínka zbarví oranžově, týden před ním červeně. Tlačítkem **Hotovo** ji odklikneš (v Nastavení → Podnikání jde vrátit). Ukáže se jen za rok, ve kterém máš nějakou fakturu nebo příjem, a neodkliknutá zmizí 60 dní po termínu. Pak zmizí i zaškrtávátko v Nastavení a místo něj je tam jen, za jaký rok přijde další připomínka.
+
+## Podnikání jen část roku
+
+Když jsi nepodnikal celý rok, vyplň v Nastavení → Údaje pro podání, od kdy do kdy podnikáš. Rozhodná částka pro sociální pojištění se pak zkrátí o dvanáctinu (zaokrouhlenou nahoru) za každý měsíc bez činnosti, stejně jako v přehledu ČSSZ. Například při začátku v březnu 2026 je limit 117 521 − 2 × 9 794 = 97 933 Kč. Bez vyplněných dat se počítá celý rok.
+
+## Přehled pro ČSSZ
+
+V připomínce přiznání (od ledna) je tlačítko **XML pro ČSSZ**. Faktury z tvých údajů a příjmů připraví soubor XML přehledu o příjmech a výdajích a ukážou, co před odesláním zkontrolovat. Nic neodesílají, soubor pošleš sám.
+Potřebuje to v Nastavení → Údaje pro podání vyplněné rodné číslo, kód OSSZ a u vedlejší činnosti důvod (studium, zaměstnání). Podporované jsou roky 2025 a 2026, formulář na další rok se doplní, až ho ČSSZ zveřejní (obvykle v prosinci nebo v lednu).
+Odeslání: ze své datové schránky pošli soubor jako přílohu datové zprávy do datové schránky e‑Podání ČSSZ (ID 5ffu6xk). Jestli umí ePortál ČSSZ XML načíst, se ověřit nepodařilo, jeho vlastní formulář odesílá přímo.
+Appka nezná zaplacené zálohy na důchodové pojištění (ř. 33 je 0), odčitatelné měsíce (nemoc, mateřská), vyměřovací základ ze zaměstnání ani slevy pro pracující důchodce. Při skutečných výdajích přehled nepřipraví, protože výdaje nevede.
 
 ## Příjmy bez faktury
 

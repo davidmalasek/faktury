@@ -29,7 +29,7 @@ Faktury jsou celé zdarma: žádné předplatné, žádná placená verze, žád
 ## Co za tebe vyřeší
 
 - **Faktura za minutu.** Napíšeš IČO odběratele a jeho název s adresou se doplní sám. Číslo faktury i QR kód pro platbu doplní Faktury a hotové PDF jen pošleš.
-- **Víš, kolik zaplatíš.** Průběžně vidíš, kolik za rok zaplatíš na dani a pojištění, a v lednu ti Faktury připomenou daňové přiznání.
+- **Víš, kolik zaplatíš.** Průběžně vidíš, kolik za rok zaplatíš na dani a pojištění, a v lednu ti Faktury připomenou daňové přiznání a připraví soubor pro přehled ČSSZ, který stačí odeslat.
 - **Nepřetáhneš limity.** Faktury hlídají hranici pro DPH a u podnikání při studiu nebo zaměstnání i hranici, do které neplatíš sociální pojištění. Upozorní tě už u faktury, která by ji přetáhla.
 - **Nic ti neuteče.** Vidíš, kdo ještě nezaplatil a komu už prošla splatnost.
 - **Zálohy bez počítání.** Vystavíš zálohovou fakturu a na konečné faktuře se zaplacená záloha odečte sama.
@@ -56,7 +56,7 @@ Faktury nemají žádný účet a nic nikam neposílají. Na internet se ptají 
 ## Daň a pojištění
 
 Odhad počítá s výdajovým paušálem a s příjmy z podnikání (i s penězi, které ti přišly bez faktury) a platí pro roky 2025 až 2027.
-Je orientační: daňové přiznání za tebe nevyplní a nenahrazuje účetní. Jak přesně počítá, najdeš v [docs/dane.md](docs/dane.md).
+Je orientační: daňové přiznání za tebe nevyplní (přehled pro ČSSZ jen připraví, odešleš ho sám) a nenahrazuje účetní. Jak přesně počítá, najdeš v [docs/dane.md](docs/dane.md).
 
 ## Pro vývojáře
 
