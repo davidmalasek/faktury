@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Pisemnost nazevSW="EPO MF ČR" verzeSW="52.2.1">
+<DPFDP7 verzePis="01.01">
+<VetaD da_slevy35ba="0" rok="2025" pln_moc="N" dokument="DP7" audit="N" c_ufo_cil="456" k_uladis="DPF" zdobd_od="01.01.2025" kc_zbyvpred="0" da_celod13="30000" uhrn_slevy35ba="30840" kc_op15_1a="30840" prop_zahr="N" zdobd_do="31.12.2025" kc_dztrata="0" da_slevy35c="0" da_slezap="30000.00" dap_typ="B" kc_dan_celk="0" kc_dan_po_db="0" kc_db_po_odpd="0" />
+<VetaP ulice="Heydukova" psc="41201" email="jan@example.cz" k_stat="CZ" rod_c="7203212676" titul="Ing." c_pop="1868" c_obce="564567" c_orient="28" c_telef="777777777" c_pracufo="2507" prijmeni="Novák" stat="ČESKÁ REPUBLIKA" dic="7203212676" st_prislus="CZ" naz_obce="Litoměřice" jmeno="Jan Karel" />
+<VetaO kc_uhrn="200002" kc_zakldan="200002" kc_zd7="200002" kc_zakldan23="200002" />
+<VetaS kc_zdzaokr="200000" kc_zdsniz="200002" da_dan16="30000.00" />
+<VetaB priloh_celk="1" priloha1="1" />
+<VetaT c_nace="901300" pr_prij7="500004" kc_prij7="500004" celk_pr_prij7="500004" kc_zd7p="200002" celk_pr_vyd7="300002" m_podnik="12" vyd7proc="A" kc_hosp_rozd="200002" pr_vyd7="300002" pr_sazba="60" kc_vyd7="300002" />
+</DPFDP7>
+<Kontrola><Soubor Delka="1110" KC="597125c9287413c4fcc6a452f009f74e" Nazev="DPFDP7-7203212676-20261215-143203" c_ufo="456" /></Kontrola></Pisemnost>

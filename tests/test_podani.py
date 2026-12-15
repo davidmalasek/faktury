@@ -1,6 +1,8 @@
-"""Testy přehledu pro ČSSZ (podani.py). Vzorové XML a schémata od ČSSZ jsou ve tests/fixtures
-(cssz.gov.cz → Definice e-Podání OSVČ). Validátor XSD ve standardní knihovně není, proto je tu malá vlastní kontrola:
-jména a pořadí prvků, povinné prvky a atributy a vzory (pattern) atributů."""
+"""Testy přehledu pro ČSSZ a přiznání k dani z příjmů (podani.py). Ve tests/fixtures jsou schémata a vzorová XML:
+OSVC25 a OSVC26 od ČSSZ (cssz.gov.cz → Definice e-Podání OSVČ), DPFDP7.xsd od Finanční správy a DPFDP7-vzor.xml, což je
+soubor pro datovou schránku stažený z formuláře na mojedane.gov.cz se smyšlenými údaji, když jeho kontrola nehlásila chyby.
+Validátor XSD ve standardní knihovně není, proto je tu malá vlastní kontrola: jména a pořadí prvků, povinné prvky
+a atributy a u atributů vzory (pattern), délka textu a počet číslic."""
 import re
 import sys
 import unittest
@@ -10,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ciselniky  # noqa: E402
 import dane  # noqa: E402
 import db  # noqa: E402
 import podani  # noqa: E402
@@ -32,7 +35,25 @@ def validate(xml, xsd_name):
     """Seznam chyb XML proti schématu (prázdný = v pořádku)."""
     xsd = ET.parse(FIXTURES / xsd_name).getroot()
     types = {t.get("name"): t for t in xsd.findall(XS + "complexType")}
+    simple = {t.get("name"): t for t in xsd.findall(XS + "simpleType")}
     errors = []
+
+    def check_value(decl, value, path):
+        """Hodnota atributu proti omezením v něm nebo v pojmenovaném typu (datum)."""
+        rules = simple.get(decl.get("type"), decl)
+        patterns = [p.get("value") for p in rules.iter(XS + "pattern")]
+        if patterns and not any(re.fullmatch(p, value) for p in patterns):
+            errors.append(f"{path}: „{value}“ nesedí na {' nebo '.join(patterns)}")
+        limit = {name: int(rule.get("value")) for name in ("maxLength", "minLength", "totalDigits", "fractionDigits")
+                 for rule in rules.iter(XS + name)}
+        if len(value) > limit.get("maxLength", len(value)) or len(value) < limit.get("minLength", 0):
+            errors.append(f"{path}: „{value}“ má špatnou délku")
+        if "totalDigits" in limit:
+            number = re.fullmatch(r"-?0*([0-9]*)(?:\.([0-9]*?)0*)?", value)
+            if not value or not number:
+                errors.append(f"{path}: „{value}“ není číslo")
+            elif len(number[2] or "") > limit.get("fractionDigits", 99) or len(number[1] + (number[2] or "")) > limit["totalDigits"]:
+                errors.append(f"{path}: „{value}“ má moc číslic")
 
     def check(el, ctype, path):
         declared = {a.get("name"): a for a in ctype.findall(XS + "attribute")}
@@ -40,9 +61,7 @@ def validate(xml, xsd_name):
             if name not in declared:
                 errors.append(f"{path}: neznámý atribut {name}")
                 continue
-            for pattern in declared[name].iter(XS + "pattern"):
-                if not re.fullmatch(pattern.get("value"), value):
-                    errors.append(f"{path}/@{name}: „{value}“ nesedí na {pattern.get('value')}")
+            check_value(declared[name], value, f"{path}/@{name}")
             if declared[name].get("fixed") not in (None, value):
                 errors.append(f"{path}/@{name}: má být {declared[name].get('fixed')}")
         errors.extend(f"{path}: chybí atribut {n}" for n, a in declared.items() if a.get("use") == "required" and n not in el.attrib)
@@ -63,13 +82,16 @@ def validate(xml, xsd_name):
                 errors.append(f"{path}: chybí prvek {name}")
             if decl.get("maxOccurs", "1") != "unbounded" and count > int(decl.get("maxOccurs", "1")):
                 errors.append(f"{path}: prvek {name} je tam {count}×")
-        if pos < len(children):
+        if pos < len(children) and (sequence is None or sequence.find(XS + "any") is None):
             errors.append(f"{path}: prvek {local(children[pos].tag)} je navíc nebo ve špatném pořadí")
 
     root = ET.fromstring(xml)
-    if root.tag != "{%s}OSVC" % xsd.get("targetNamespace"):
+    top = xsd.find(XS + "element")
+    space = xsd.get("targetNamespace")
+    if root.tag != (f"{{{space}}}" if space else "") + top.get("name"):
         errors.append(f"kořen {root.tag} nesedí na jmenný prostor schématu")
-    check(root, types["osvcType"], "OSVC")
+    inline = top.find(XS + "complexType")
+    check(root, types[top.get("type").split(":")[-1]] if inline is None else inline, top.get("name"))
     return errors
 
 
@@ -270,6 +292,141 @@ class XmlTests(Cssz):
             podani.split_name("Novák")
         with self.assertRaises(ValueError):
             podani.split_street("Heydukova")
+
+
+class Dap(Cssz):
+    """Přiznání k dani z příjmů (DPFDP7)."""
+    DAP = {"tax_workplace": "2507", "nace": "901300", "obec_code": "564567"}
+
+    def prepare(self, income=500004, side=False, rate=60, **settings):
+        super().prepare(income=0, side=side, rate=rate, **{**self.DAP, **settings})
+        if income:
+            with db.open_data(True) as data:
+                for year in (2025, 2026):
+                    db.save_income(data, {"date": f"{year}-05-05", "amount": str(income), "payer": "Pořadatel"})
+
+    def tax(self, year=2025, today=TODAY):
+        with db.open_data() as data:
+            return podani.dap(data, year, version="1.9.0", today=today)
+
+    def sentences(self, **kwargs):
+        return {el.tag: dict(el.attrib) for el in ET.fromstring(self.tax(**kwargs)["xml"]).find("DPFDP7")}
+
+
+class DapVzorTests(Dap):
+    def test_schema_accepts_the_sample_and_catches_mistakes(self):
+        xml = (FIXTURES / "DPFDP7-vzor.xml").read_text(encoding="utf-8")
+        self.assertEqual(validate(xml.encode(), "DPFDP7.xsd"), [])
+        for old, new, expected in (('rok="2025"', "", "chybí atribut rok"), ('dokument="DP7"', 'dokument="DP6"', "má být DP7"),
+                                   ('titul="Ing."', 'titul="Ing. Mgr. Bc."', "špatnou délku"),
+                                   ('zdobd_od="01.01.2025"', 'zdobd_od="2025-01-01"', "nesedí na"),
+                                   ('kc_zd7="200002"', 'kc_zd7="200002.5"', "moc číslic"), ('kc_zd7="200002"', 'kc_zd7=""', "není číslo"),
+                                   ('m_podnik="12"', 'm_podnik="123"', "moc číslic"), ('c_nace="901300"', 'nace="901300"', "neznámý atribut"),
+                                   ("<VetaB", '<VetaO kc_zd7="1" /><VetaB', "ve špatném pořadí")):
+            with self.subTest(expected, zmena=new):
+                self.assertIn(old, xml)
+                self.assertTrue(any(expected in e for e in validate(xml.replace(old, new).encode(), "DPFDP7.xsd")))
+
+    def test_generated_xml_equals_the_portal_sample(self):
+        """Stejná osoba a příjmy jako ve vzoru: věty i všechny hodnoty vyjdou stejně. Státní občanství appka nezná."""
+        self.prepare()
+        sample = {el.tag: dict(el.attrib) for el in ET.parse(FIXTURES / "DPFDP7-vzor.xml").getroot().find("DPFDP7")}
+        self.assertEqual(sample["VetaP"].pop("st_prislus"), "CZ")
+        self.assertEqual(self.sentences(), sample)
+
+    def test_generated_xml_matches_the_schema(self):
+        for year in podani.DAP_FORMS:
+            for income, settings in ((0, {}), (45000, {}), (333333, {"rate": 40}), (5000000, {}),
+                                     (300000, {"side": True, "activity_start": f"{year}-03-15", "activity_end": f"{year}-11-30"}),
+                                     (300000, {"street": "Lhota 12", "phone": "", "email": "", "obec_code": "", "name": "Jana Nováková"})):
+                with self.subTest(rok=year, prijmy=income, **settings):
+                    self.prepare(income, **settings)
+                    self.assertEqual(validate(self.tax(year)["xml"], "DPFDP7.xsd"), [])
+                    with db.open_data(True) as data:  # další případ začíná bez příjmů a s celým rokem
+                        data["incomes"].clear()
+                        db.save_settings(data, {**PERSON, "activity_start": "", "activity_end": ""})
+
+
+class DapTests(Dap):
+    def test_expenses_round_to_the_nearest_crown(self):
+        """Kontrola na portálu chce výdaje paušálem matematicky na koruny: 300 002,40 → 300 002 a 300 000,60 → 300 001."""
+        for income, expenses in ((500004, 300002), (500001, 300001)):
+            self.prepare(income)
+            vetat = self.sentences()["VetaT"]
+            self.assertEqual((vetat["kc_prij7"], vetat["kc_vyd7"], vetat["kc_zd7p"]), (str(income), str(expenses), str(income - expenses)))
+            with db.open_data(True) as data:
+                data["incomes"].clear()
+
+    def test_rows(self):
+        def rows(year, base):
+            return podani.dap_rows(podani.DAP_FORMS[year], {"income": base, "expenses": 0, "base": base})
+        r = rows(2025, 300099)
+        self.assertEqual((r["rounded"], r["exact"], r["tax"], r["after"], r["due"]), (300000, "45000.00", 45000, 14160, 14160))
+        self.assertEqual(rows(2025, 205699)["after"], 0)   # 15 % z 205 600 je přesně sleva na poplatníka
+        self.assertEqual(rows(2025, 205700)["after"], 15)
+        # 23 % nad 36násobkem průměrné mzdy, stejná čísla prošla kontrolou na portálu (2025: 1 676 052 Kč)
+        r = rows(2025, 1800000)
+        self.assertEqual((r["exact"], r["tax"], r["after"]), ("279915.84", 279916, 249076))
+        r = rows(2026, 1800000)
+        self.assertEqual((r["exact"], r["tax"]), ("272975.04", 272976))
+
+    def test_base_is_the_same_as_for_cssz(self):
+        self.prepare(777777)
+        with db.open_data() as data:
+            cssz = podani.cssz(data, 2025)["radky"][0]["hodnota"]
+        self.assertEqual(self.sentences()["VetaO"]["kc_zd7"], str(cssz))
+
+    def test_part_of_year_and_address(self):
+        self.prepare(300000, activity_start="2025-03-15", activity_end="2026-02-10", street="Lhota 12", title="Mgr.", phone="", obec_code="")
+        s = self.sentences()
+        self.assertEqual((s["VetaT"]["m_podnik"], s["VetaT"]["d_zahcin"], "d_ukoncin" in s["VetaT"]), ("10", "15.03.2025", False))
+        self.assertEqual((s["VetaP"]["ulice"], s["VetaP"]["c_pop"], s["VetaP"]["titul"]), ("Lhota", "12", "Mgr."))  # titul z Nastavení má přednost
+        self.assertFalse({"c_orient", "c_telef", "c_obce"} & set(s["VetaP"]))
+        s = self.sentences(year=2026)["VetaT"]
+        self.assertEqual((s["m_podnik"], s["d_ukoncin"], "d_zahcin" in s), ("2", "10.02.2026", False))
+
+    def test_split_number(self):
+        for number, expected in (("1868/28", ("1868", "28")), ("1868/28a", ("1868", "28a")), ("12", ("12", "")), ("12a", ("", "12a"))):
+            self.assertEqual(podani.split_number(number), expected)
+
+    def test_nace_without_leading_zero(self):
+        """Číselník portálu má kódy jako čísla: 01.13 je 11300."""
+        self.prepare(nace="01.13")
+        self.assertEqual(self.sentences()["VetaT"]["c_nace"], "11300")
+
+    def test_preview_and_checks(self):
+        self.prepare(1000000)
+        o = self.tax()
+        self.assertEqual({r["radek"]: r["hodnota"] for r in o["radky"]},
+                         {"101": 1000000, "102": 600000, "37": 400000, "56": 400000, "60": 60000, "64": 30840, "77": 29160, "91": 29160})
+        self.assertEqual(o["soubor"], "Priznani-2025.xml")
+        self.assertTrue(any("Litoměřice" in n for n in o["kontrola"]))
+        self.assertFalse(any("ještě neskončil" in n for n in o["kontrola"]))
+        self.assertTrue(any("od 1. 1. 2027" in n for n in self.tax(2026, today=date(2026, 12, 15))["kontrola"]))
+
+    def test_helpful_errors(self):
+        self.prepare()
+        for year, text in ((2027, "ještě nevyšel"), (2024, "za roky 2025 až 2026")):
+            with self.subTest(rok=year), self.assertRaisesRegex(ValueError, text):
+                self.tax(year)
+        self.prepare(rate=0)
+        with self.assertRaisesRegex(ValueError, "skutečných výdajích"):
+            self.tax()
+        self.prepare(street="Velmi dlouhá ulice generála Jana Nepomuka Nováka 12")
+        with self.assertRaisesRegex(ValueError, "Ulice v Nastavení zkrať"):
+            self.tax()
+        with db.open_data(True) as data:
+            db.save_settings(data, {"birth_number": "", "tax_workplace": "", "nace": "", "ossz": ""})
+        with self.assertRaisesRegex(ValueError, r"rodné číslo, územní pracoviště finančního úřadu, kód činnosti \(NACE\)\."):
+            self.tax()
+
+
+class CodebookTests(unittest.TestCase):
+    def test_tax_offices(self):
+        self.assertEqual(len(ciselniky.TAX_OFFICES), 14)
+        self.assertEqual(len(ciselniky.WORKPLACES), sum(len(p) for _, p in ciselniky.TAX_OFFICES.values()))  # kódy se neopakují
+        self.assertTrue(all(re.fullmatch(r"[0-9]{4}", code) for code in ciselniky.WORKPLACES))
+        self.assertEqual(ciselniky.workplace_name("2507"), "Finanční úřad pro Ústecký kraj, Litoměřice")
 
 
 class FormsTableTests(unittest.TestCase):
