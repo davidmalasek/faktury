@@ -488,6 +488,7 @@ dd .linked { font-size: inherit; color: inherit; }
 }
 
 /* ---------- přehled pro ČSSZ ---------- */
+dialog h2:focus { outline: none; } /* fokus jen proto, aby se dlouhý dialog otevřel od začátku */
 dialog .checks { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }
 dialog .checks li { margin: 0 0 6px; }
 dialog .form-actions a.btn { text-decoration: none; }
