@@ -1486,7 +1486,7 @@ async function viewContactForm(params, id) {
 // ---------- nastavení ----------
 
 async function viewSettings() {
-  const [s, cloud, peers, taxReturn] = await Promise.all([api('settings'), api('zaloha'), api('peers').catch(() => null), api('priznani')]);
+  const [s, cloud, peers, taxReturn, offices] = await Promise.all([api('settings'), api('zaloha'), api('peers').catch(() => null), api('priznani'), api('podani/pracoviste')]);
   return () => {
     setTitle('Nastavení');
     let dirty = false;
@@ -1529,18 +1529,20 @@ async function viewSettings() {
         </section>
         <section class="card">
           <h2>Údaje pro podání</h2>
-          <p class="hint" style="margin-top:0">Potřebuje je přehled pro ČSSZ a později přiznání k dani z příjmů. Na fakturách nejsou a zůstávají jen u tebe.</p>
+          <p class="hint" style="margin-top:0">Potřebuje je přiznání k dani z příjmů a přehled pro ČSSZ. Na fakturách nejsou a zůstávají jen u tebe.</p>
           <div class="grid">
             ${field('Rodné číslo', 'name="birth_number" inputmode="numeric" spellcheck="false" placeholder="123456/7890"', s.birth_number, { cls: 'c2' })}
             ${field('Kód OSSZ', 'name="ossz" inputmode="numeric" maxlength="3" spellcheck="false" placeholder="123"', s.ossz, { cls: 'c1' })}
             ${field('Variabilní symbol OSVČ', 'name="vs_osvc" inputmode="numeric" spellcheck="false"', s.vs_osvc, { cls: 'c2' })}
             ${field('ID datové schránky', 'name="data_box" spellcheck="false" maxlength="7" placeholder="abc1234"', s.data_box, { cls: 'c1' })}
-            ${field('Finanční úřad', 'name="tax_office"', s.tax_office, { cls: 'c3' })}
-            ${field('Kód činnosti (NACE)', 'name="nace" inputmode="numeric" spellcheck="false"', s.nace, { cls: 'c3' })}
+            <label class="c3">Finanční úřad (územní pracoviště)<select name="tax_workplace"><option value="">Nevybráno</option>${offices.map(o => `<optgroup label="${esc(o.urad)}">${o.pracoviste.map(([v, t]) => `<option value="${esc(v)}" ${s.tax_workplace === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+            ${field('Kód činnosti (NACE)', 'name="nace" inputmode="decimal" spellcheck="false" placeholder="90.13"', s.nace, { cls: 'c1' })}
+            ${field('Titul (nepovinné)', 'name="title" maxlength="10" spellcheck="false" placeholder="Ing."', s.title, { cls: 'c1' })}
+            ${field('Kód obce (nepovinné)', 'name="obec_code" inputmode="numeric" maxlength="6" spellcheck="false"', s.obec_code, { cls: 'c1' })}
             <label class="c3">Důvod vedlejší činnosti<select name="side_reason">${[['', 'Nevybráno'], ['student', 'Studium (do 26 let)'], ['zamestnani', 'Zaměstnání']].map(([v, t]) => `<option value="${v}" ${s.side_reason === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
             ${field('Podnikám od (nepovinné)', 'name="activity_start"', s.activity_start, { cls: 'c1', type: 'date' })}
             ${field('Do (nepovinné)', 'name="activity_end"', s.activity_end, { cls: 'c2', type: 'date' })}
-            <span class="hint c6">Kód OSSZ a variabilní symbol najdeš na dokladech od ČSSZ. Když nepodnikáš celý rok, vyplň od kdy do kdy. Prázdné pole znamená celý rok. Podle toho se krátí limit pro sociální pojištění.</span>
+            <span class="hint c6">Kód OSSZ a variabilní symbol najdeš na dokladech od ČSSZ. Kód činnosti zadej podle nového číselníku CZ‑NACE, který platí od roku 2026. Když nepodnikáš celý rok, vyplň od kdy do kdy. Prázdné pole znamená celý rok. Podle toho se krátí limit pro sociální pojištění.</span>
           </div>
         </section>
         <section class="card">
