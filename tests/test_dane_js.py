@@ -15,6 +15,10 @@ from fractions import Fraction
 from math import ceil, floor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import dane  # noqa: E402
+import podani  # noqa: E402
+
 APP_JS = Path(__file__).resolve().parent.parent / "static" / "app.js"
 NEEDED = ("EXPENSE_CAPS", "SOCIAL_LIMITS", "TAX_RATE", "TAX_CREDIT", "HEALTH_RATE", "SOCIAL_RATE",
           "SOCIAL_BASE", "round2", "ceilKc", "socialMaxIncome", "yearlyDues", "activityMonths", "sideLimit")
@@ -187,6 +191,47 @@ class PartOfYearTests(unittest.TestCase):
         short, full = dues([(97933 / 0.4, 60, limit), (97933 / 0.4, 60, L2026)])  # 60 % paušál → zisk 97 933 Kč
         self.assertTrue(short["over"])
         self.assertFalse(full["over"])
+
+
+@unittest.skipIf(RUNNER is None, "chybí JavaScript (osascript na Macu nebo node)")
+class CrossCheckTests(unittest.TestCase):
+    """Přehled pro ČSSZ (podani.py) a karta v Přehledu (yearlyDues) počítají sociální pojištění dvakrát. Musí vyjít stejně."""
+
+    def test_constants_match(self):
+        got = run_js("{ limits: SOCIAL_LIMITS, caps: EXPENSE_CAPS, rates: [SOCIAL_RATE, SOCIAL_BASE] }")
+        for year, form in podani.CSSZ_FORMS.items():
+            self.assertEqual(form["limit"], got["limits"][str(year)])
+        self.assertEqual({int(k): v for k, v in got["caps"].items()}, dane.EXPENSE_CAPS)
+        self.assertEqual((podani.DP_RATE / 10, podani.VZ_RATE), tuple(got["rates"]))
+
+    def test_social_insurance_matches_yearly_dues(self):
+        """Vedlejší činnost: totéž, kdy pojištění vzniká, a stejná výše pojistného. Základ i příjmy jsou v celých korunách
+        (paušál 60 % z násobku pěti dá celé koruny), takže zaokrouhlení nemá kde rozejít."""
+        side = {"side_activity": True}
+        cases = []  # (rok, nastavení, základ)
+        for year in podani.CSSZ_FORMS:
+            limit = podani.CSSZ_FORMS[year]["limit"]
+            for settings in (side, {**side, "activity_start": f"{year}-04-01"}, {**side, "activity_start": f"{year}-08-01", "activity_end": f"{year}-11-30"}):
+                short = limit - -(-limit // 12) * (12 - len(dane.activity_months(settings, year)))
+                even = short + short % 2  # sudý základ = celé příjmy i paušál (jinak by rozhodlo zaokrouhlení, viz test_social_limit_side_activity)
+                for base in (even - 2, even, even + 2, 2 * even, 5 * even):
+                    cases.append((year, settings, base))
+        js = run_js(f"{json.dumps([(s, y, b) for y, s, b in cases])}.map(([s, y, b]) => yearlyDues(b / 0.4, 60, sideLimit(s, y)))")
+        for (year, settings, base), got in zip(cases, js):
+            with self.subTest(rok=year, nastaveni=settings, zaklad=base):
+                form = podani.CSSZ_FORMS[year]
+                r = podani.rows(form, base, len(dane.activity_months(settings, year)), True)
+                self.assertEqual(r["dp"], got["over"])
+                self.assertEqual(got["profit"], base)
+                if r["dp"]:
+                    minimum = form["min_side"] * len(dane.activity_months(settings, year))
+                    if r["vvz"] >= minimum:
+                        self.assertEqual(r["poj"], got["social"])
+                    else:  # known gap: yearlyDues ignores the minimum assessment base (docs/podani-navrh.md)
+                        self.assertGreater(r["poj"], got["social"])
+                        self.assertLessEqual(r["poj"] - got["social"], 3)
+                else:
+                    self.assertEqual((r["poj"], got["social"]), (0, 0))
 
 
 class ExtractTests(unittest.TestCase):
