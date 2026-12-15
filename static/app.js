@@ -343,7 +343,6 @@ async function viewDashboard(params) {
     });
 
     const turnover = sum(inYear) + sumAmount(incomesInYear);
-    const vatLevel = limitLevel(turnover, VAT_LIMIT);
     const alerts = isCurrent ? yearAlerts({ year, turnover, received, pending: sumToPay(unpaid), settings }) : [];
     if (isCurrent && taxReturn.show) alerts.unshift(taxReturnAlert(taxReturn, { active, incomes, settings }));
 
@@ -371,14 +370,7 @@ async function viewDashboard(params) {
           <div class="card-head"><h2>Odběratelé</h2><span class="muted">${year}</span></div>
           <div id="customers">${customers.length ? '' : '<p class="muted">V tomto roce zatím nic.</p>'}</div>
         </section>
-        ${duesCard({ year, isCurrent, active, unpaid, incomes: incomesInYear, settings })}
-        <section class="card">
-          <div class="card-head"><h2>Limit pro DPH</h2><span class="muted">${year}</span></div>
-          ${meter(turnover, VAT_LIMIT)}
-          <p class="limit-note ${vatLevel}">${flag(vatLevel)} ${turnover > VAT_LIMIT
-            ? `Limit je překročený o ${Fmt.money0(turnover - VAT_LIMIT)}`
-            : `Do limitu zbývá ${vatLevel ? 'už jen ' : ''}${Fmt.money0(VAT_LIMIT - turnover)}`}</p>
-        </section>
+        ${duesCard({ year, isCurrent, active, unpaid, incomes: incomesInYear, settings, turnover })}
         ${incomesInYear.length ? `
           <section class="table-card wide">
             <div class="card-head"><h2>Příjmy bez faktury</h2><a class="btn" href="#/prijem/novy">Přidat</a></div>
@@ -555,8 +547,9 @@ function yearlyDues(received, rate, limit) {
 /**
  * Karta „Daň a pojištění“: kolik se za rok zaplatí v dalším roce. U vedlejší činnosti i zdravotní
  * a sociální pojištění s měřákem, kolik ještě můžu přijmout, aby zisk nedosáhl rozhodné částky.
+ * Pod nimi je limit obratu pro DPH, ať jsou všechna hlídaná čísla na jednom místě.
  */
-function duesCard({ year, isCurrent, active, unpaid, incomes, settings }) {
+function duesCard({ year, isCurrent, active, unpaid, incomes, settings, turnover }) {
   const next = Number(year) + 1;
   const side = settings.side_activity;
   const rate = Number(settings.expense_rate) || 0;
@@ -591,18 +584,28 @@ function duesCard({ year, isCurrent, active, unpaid, incomes, settings }) {
     }
   }
 
+  const vatLevel = limitLevel(turnover, VAT_LIMIT);
+  rows.push(['Limit pro DPH', Fmt.money0(turnover), turnover > VAT_LIMIT
+    ? `${flag('bad')} limit obratu je překročený o ${Fmt.money0(turnover - VAT_LIMIT)}`
+    : `${flag(vatLevel)} do limitu obratu zbývá ${vatLevel ? 'už jen ' : ''}${Fmt.money0(VAT_LIMIT - turnover)}`,
+    meter(turnover, VAT_LIMIT, { legend: `<span>Obrat za rok ${year}</span>` }), vatLevel]);
+
   return `
-    <section class="card">
+    <section class="card wide dues">
       <div class="card-head"><h2>${side ? 'Daň a pojištění' : 'Daň z příjmů'}</h2><span class="muted">za rok ${year} · platí se v roce ${next}</span></div>
+      <div class="dues-grid">
+      <div class="dues-sum">
       <div class="kpi-inline">
         <div class="k">${isCurrent ? `V roce ${next} zaplatíš` : `Za rok ${year} celkem`}</div>
         <div class="v">${Fmt.money0(total(now))}</div>
         <div class="d">${isCurrent ? 'podle dosud přijatých plateb, ' : ''}ze zisku ${Fmt.money0(now.profit)}</div>
       </div>
+      <p class="hint">${rate ? '' : 'Počítá se bez výdajů, takže skutečné částky budou nižší. Paušál nastavíš v&nbsp;<a href="#/nastaveni">Nastavení</a>. '}<a href="${TAX_HELP_URL}" target="_blank" rel="noopener">Jak se to počítá</a></p>
+      </div>
       <dl class="dues-list">${rows.map(([label, value, note, extra, level]) => `
         <div class="${level || ''}"><dt>${label}<span>${note}</span></dt><dd>${value}</dd>${extra ? `<dd class="extra">${extra}</dd>` : ''}</div>`).join('')}
       </dl>
-      <p class="hint">${rate ? '' : 'Počítá se bez výdajů, takže skutečné částky budou nižší. Paušál nastavíš v&nbsp;<a href="#/nastaveni">Nastavení</a>. '}<a href="${TAX_HELP_URL}" target="_blank" rel="noopener">Jak se to počítá</a></p>
+      </div>
     </section>`;
 }
 

@@ -361,7 +361,14 @@ a.kpi:hover { text-decoration: none; background: var(--card-hover); }
 .kpi-inline .d { font-size: 13px; color: var(--muted); margin-top: 2px; }
 
 /* daň a pojištění */
+.dues-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 8px 40px; align-items: start; }
+.dues-sum { display: flex; flex-direction: column; gap: 14px; }
+.dues-sum .hint { margin: 0; }
+@media (max-width: 860px) { .dues-grid { grid-template-columns: 1fr; } }
 .dues-list { margin: 14px 0 0; }
+.dues-grid .dues-list { margin: -10px 0 0; }
+.dues-grid .dues-list > div:first-child { border-top: 0; }
+@media (max-width: 860px) { .dues-grid .dues-list { margin-top: 0; } }
 .dues-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 16px; padding: 10px 0; border-top: 1px solid var(--line); }
 .dues-list dt { font-size: 14px; font-weight: 500; }
 .dues-list dt span { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 1px; }
