@@ -17,7 +17,7 @@ from pathlib import Path
 
 APP_JS = Path(__file__).resolve().parent.parent / "static" / "app.js"
 NEEDED = ("EXPENSE_CAPS", "SOCIAL_LIMITS", "TAX_RATE", "TAX_CREDIT", "HEALTH_RATE", "SOCIAL_RATE",
-          "SOCIAL_BASE", "round2", "ceilKc", "socialMaxIncome", "yearlyDues")
+          "SOCIAL_BASE", "round2", "ceilKc", "socialMaxIncome", "yearlyDues", "activityMonths", "sideLimit")
 
 
 def js_runner():
@@ -142,6 +142,51 @@ class YearlyDuesTests(unittest.TestCase):
         # příklad za rok 2026 při 60 %: do 293 800 Kč příjmů se neplatí, od 293 803 Kč ano
         self.assertEqual(floor(Fraction(L2026 - 1) / Fraction(2, 5)), 293800)
         self.assertEqual(ceil(Fraction(L2026) / Fraction(2, 5)), 293803)
+
+
+@unittest.skipIf(RUNNER is None, "chybí JavaScript (osascript na Macu nebo node)")
+class PartOfYearTests(unittest.TestCase):
+    """Podnikání jen část roku: měsíce a zkrácená rozhodná částka (activityMonths a sideLimit v app.js)."""
+
+    def js(self, cases):
+        """cases: [(nastavení, rok)] → [{months, limit}] (jedno spuštění JS)."""
+        return run_js(f"{json.dumps(cases)}.map(([s, y]) => ({{ months: activityMonths(s, y), limit: sideLimit(s, y) }}))")
+
+    def test_limit_is_cut_by_a_twelfth_per_missing_month(self):
+        side = {"side_activity": True}
+        cases = [
+            (side, 2025), ({**side, "activity_start": "2025-07-01"}, 2025), ({**side, "activity_end": "2025-06-30"}, 2025),
+            ({**side, "activity_start": "2026-03-10"}, 2026), ({**side, "activity_start": "2025-05-01", "activity_end": "2026-02-28"}, 2026),
+            ({**side, "activity_start": "2026-12-31"}, 2026), ({**side, "activity_start": "2027-01-01"}, 2026),
+            ({"side_activity": False}, 2026), (side, 2030),
+        ]
+        expected = [
+            (12, 111736), (6, 111736 - 6 * 9312), (6, 111736 - 6 * 9312),  # 9 312 = 111 736 / 12 nahoru
+            (10, L2026 - 2 * 9794), (2, L2026 - 10 * 9794),
+            (1, L2026 - 11 * 9794), (0, L2026 - 11 * 9794),  # bez měsíců se počítá aspoň jeden
+            (12, 0), (12, 0),  # hlavní činnost a rok bez známé rozhodné částky se nehlídají
+        ]
+        for (settings, year), (months, limit), got in zip(cases, expected, self.js(cases)):
+            with self.subTest(settings=settings, rok=year):
+                self.assertEqual((got["months"], got["limit"]), (months, limit))
+
+    def test_months_match_dane_py(self):
+        """Měsíce počítá i Python (dane.py) pro přehled ČSSZ, obě strany musí vyjít stejně."""
+        import dane
+        settings = [{}, {"activity_start": "2026-03-10"}, {"activity_end": "2025-05-01"}, {"activity_start": "2025-02-01", "activity_end": "2026-11-30"},
+                    {"activity_start": "2027-01-01"}, {"activity_end": "2026-01-31"}, {"activity_start": "2026-06-15", "activity_end": "2026-06-15"}]
+        cases = [(s, y) for s in settings for y in (2025, 2026, 2027)]
+        for (s, y), got in zip(cases, self.js(cases)):
+            with self.subTest(settings=s, rok=y):
+                self.assertEqual(got["months"], len(dane.activity_months(s, y)))
+
+    def test_shorter_year_pays_social_insurance_sooner(self):
+        """Kdo začal podnikat v březnu 2026, překročí zkrácenou částku 97 933 Kč, ne 117 521 Kč."""
+        settings = {"side_activity": True, "activity_start": "2026-03-01"}
+        limit = run_js(f"sideLimit({json.dumps(settings)}, 2026)")
+        short, full = dues([(97933 / 0.4, 60, limit), (97933 / 0.4, 60, L2026)])  # 60 % paušál → zisk 97 933 Kč
+        self.assertTrue(short["over"])
+        self.assertFalse(full["over"])
 
 
 class ExtractTests(unittest.TestCase):

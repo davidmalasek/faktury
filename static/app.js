@@ -422,6 +422,25 @@ async function viewDashboard(params) {
   };
 }
 
+/** Počet měsíců roku, ve kterých podnikám (Nastavení → Údaje pro podání). Bez dat je to celý rok. Stejně počítá dane.py. */
+function activityMonths(settings, year) {
+  const [start, end] = [settings.activity_start || '', settings.activity_end || ''];
+  const y = String(year);
+  if (start.slice(0, 4) > y || (end && end.slice(0, 4) < y)) return 0;
+  const first = start.slice(0, 4) === y ? Number(start.slice(5, 7)) : 1;
+  const last = end.slice(0, 4) === y ? Number(end.slice(5, 7)) : 12;
+  return Math.max(0, last - first + 1);
+}
+/**
+ * Rozhodná částka vedlejší činnosti za rok (0 = nehlídá se). Za každý měsíc bez činnosti se krátí
+ * o dvanáctinu zaokrouhlenou nahoru (2025: o 9 312 Kč), jako v přehledu ČSSZ.
+ */
+function sideLimit(settings, year) {
+  const limit = settings.side_activity && SOCIAL_LIMITS[year];
+  if (!limit) return 0;
+  const months = Math.max(1, activityMonths(settings, year));
+  return limit - Math.ceil(limit / 12) * (12 - months);
+}
 // Nejvyšší příjmy, při kterých zisk (příjmy − paušál) zůstane pod rozhodnou částkou.
 const socialMaxIncome = (limit, rate) => Math.floor((limit - 1) / (1 - rate / 100));
 // Nejvyšší příjmy, při kterých sleva na poplatníka pokryje celou daň (zisk pod 205 700 Kč → základ 205 600 Kč).
@@ -452,7 +471,7 @@ function yearAlerts({ year, turnover, received, pending, settings }) {
     add(limitLevel(turnover, VAT_LIMIT), 'DPH', `do limitu obratu ${money(VAT_LIMIT)} zbývá ${money(VAT_LIMIT - turnover)}.`);
   }
 
-  const limit = settings.side_activity && SOCIAL_LIMITS[year];
+  const limit = sideLimit(settings, year);
   if (limit) {
     const max = socialMaxIncome(limit, rate);
     const left = max - received;
@@ -501,7 +520,7 @@ function amountAlerts({ amount, paid = amount, vatYear, paidYear, invoices, inco
     add(limitLevel(after, VAT_LIMIT), 'DPH', `do limitu obratu za rok ${vatYear} pak zbude ${money(VAT_LIMIT - after)}.`);
   }
 
-  const limit = settings.side_activity && SOCIAL_LIMITS[paidYear];
+  const limit = sideLimit(settings, paidYear);
   if (limit && paid > 0) {
     const rate = Number(settings.expense_rate) || 0;
     const max = socialMaxIncome(limit, rate);
@@ -540,7 +559,7 @@ function duesCard({ year, isCurrent, active, unpaid, incomes, settings }) {
   const next = Number(year) + 1;
   const side = settings.side_activity;
   const rate = Number(settings.expense_rate) || 0;
-  const limit = side ? SOCIAL_LIMITS[year] : 0;
+  const limit = side ? sideLimit(settings, year) : 0;
   const received = receivedIn(year, active, incomes);
   const pending = isCurrent ? sumToPay(unpaid) : 0;
   const total = d => d.tax + (side ? d.health + d.social : 0);
@@ -598,7 +617,7 @@ function taxReturnAlert(t, { active, incomes, settings }) {
   const year = String(t.year);
   const received = receivedIn(year, active, incomes.filter(i => i.date.startsWith(year)));
   const rate = Number(settings.expense_rate) || 0;
-  const { tax } = yearlyDues(received, rate, settings.side_activity ? SOCIAL_LIMITS[year] : 0);
+  const { tax } = yearlyDues(received, rate, sideLimit(settings, year));
   const days = daysBetween(isoDate(), t.due);
   const when = days > 1 ? `za ${plural(days, 'den', 'dny', 'dní')}` : days === 1 ? 'zítra' : days === 0 ? 'dnes je poslední den'
     : `už ${plural(-days, 'den', 'dny', 'dní')} po termínu`;
