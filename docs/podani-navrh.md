@@ -1,6 +1,6 @@
 # Návrh: export XML pro daňové přiznání a přehled ČSSZ
 
-Stav 15. 12. 2026. **Hotové jsou kroky 1 a 2** (společný základ a přehled ČSSZ, viz „Co je hotové“ níže), krok 3 (přiznání DPFO) zbývá. Faktury připraví XML soubor, který si uživatel sám odešle. Appka nic nepodává.
+Stav 15. 12. 2026. **Hotové jsou všechny tři kroky** (společný základ, přehled ČSSZ a přiznání DPFO, viz „Co je hotové“ níže). Faktury připraví XML soubor, který si uživatel sám odešle. Appka nic nepodává.
 
 ## Co je hotové
 
@@ -14,11 +14,25 @@ Stav 15. 12. 2026. **Hotové jsou kroky 1 a 2** (společný základ a přehled �
   - Ř. 37 (NP, dobrovolné) se nevyplňuje. Hlavní i vedlejší činnost v jednom roce appka nepodporuje (druh je jeden).
   - Rok 2025 je v tabulce kvůli úplnosti. XML pro něj je podle XSD a pokynů, ale jeho vzorové XML od ČSSZ je zjevně neúplné (čísla nejsou podle vzorců), takže číselné řádky jsou ověřené jen proti vzoru `OSVC26`.
 
+- **Krok 3:** `podani.dap()` (tabulka `DAP_FORMS`, řádky `dap_rows()`, `build_dap_xml()`), `GET /api/podani/dap?rok=…` (`&nahled=1` = JSON), tlačítko „XML pro finanční úřad“ vedle „XML pro ČSSZ“ (společný `filingDialog` v `app.js`). `ciselniky.py` má 14 finančních úřadů a 124 územních pracovišť, do Nastavení je dává `GET /api/podani/pracoviste`. V Nastavení přibylo územní pracoviště (úřad plyne z něj, proto nahradilo volný text „Finanční úřad“), titul a kód obce (nepovinný), NACE se ukládá na 6 číslic.
+
+### Co se u přiznání ověřilo na portálu (15. 12. 2026)
+
+Portál `mojedane.gov.cz` zkontroluje soubor hned po „Načíst ze souboru“, **bez přihlášení**, a tlačítko „Protokol chyb“ vypíše i propustné chyby. Zkoušelo se to jen se smyšlenými údaji a nic se neodeslalo. Výstup z `podani.dap()` za rok 2025 prošel s výsledkem „Písemnost neobsahuje chyby“ (část roku, nízká daň, strop výdajů a sazba 23 %).
+
+- **Výdaje paušálem se zaokrouhlují matematicky na koruny.** Pokyny MFin 5405/1 říkají jen „uveďte v celých Kč“, ale kontrola 1675 to počítá přesně: z 500 004 Kč při 60 % chce 300 002 (300 003 je chyba) a z 500 001 Kč chce 300 001 (300 000 je chyba). `dane.tax_base()` to dělá stejně.
+- **Rok 2026 má stejný formulář** `DPFDP7` (tiskopis MFin 5405 vzor 30, pokyny 5405/1 vzor 34 už vyšly). Portál ho ale přijme „až od 1. 1. 2027“ (kritická chyba 358), takže XML za rok 2026 je ověřené jen proti XSD. **V lednu 2027 ho ještě jednou zkontroluj na portálu**, kdyby se schéma nebo kontroly změnily.
+- **Kód činnosti se kontroluje proti dnešnímu číselníku**, i když jde o rok 2025. Kódy platné do 31. 12. 2025 (třeba 900300) portál odmítne jako kritickou chybu 1671, projde až nový kód (901300). Kód je v číselníku číslo bez úvodní nuly (01.13 = 11300).
+- Kód obce a státní občanství chybět můžou. Bez telefonu, územního pracoviště nebo NACE je chyba jen propustná, NACE a pracoviště ale appka vyžaduje.
+- Ř. 61 a 77a chce kontrola vyplněné i s nulou, ř. 54 naopak prázdný, když jsou prázdné i odpočty.
+- Ř. 30 (transakce se zahraničními spojenými osobami), audit a plná moc se vyplňují „ne“.
+- Finanční správa vzorové XML nezveřejňuje. `tests/fixtures/DPFDP7-vzor.xml` je soubor, který pro datovou schránku vygeneroval sám formulář na portálu z načtených smyšlených údajů.
+
 ## Jaké formuláře platí
 
 | | za rok 2025 | za rok 2026 (podává se v roce 2027) |
 |---|---|---|
-| Finanční správa, přiznání DPFO | `DPFDP7` („od roku 2024 včetně“, tiskopis MFin 5405 vzor 29), XSD `https://adisspr.mfcr.cz/adis/jepo/schema/dpfdp7_epo2.xsd` | Zatím nic nového. Kontrola v `DPFDP7` dnes pustí jen rok 2024 nebo 2025. Pro rok 2026 se odemkne nebo vyjde nová verze, nejspíš k 1. 1. 2027. Od 1. 1. 2026 platí nový číselník činností (OKEČ/NACE). |
+| Finanční správa, přiznání DPFO | `DPFDP7` („od roku 2024 včetně“, tiskopis MFin 5405 vzor 29), XSD `https://adisspr.mfcr.cz/adis/jepo/schema/dpfdp7_epo2.xsd` | Stejný `DPFDP7` (tiskopis vzor 30, pokyny vzor 34). Portál ho za rok 2026 přijme od 1. 1. 2027. Od 1. 1. 2026 platí nový číselník činností (OKEČ/NACE). |
 | ČSSZ, přehled OSVČ | `OSVC25`, namespace `http://schemas.cssz.cz/OSVC2025`, verze 1.0 (XSD, vzorové XML, datová věta, zadání pro programátory) | `OSVC26`, namespace `http://schemas.cssz.cz/OSVC2026` (vyšlo 8. 12. 2026). Každý rok je nové schéma, ale skoro stejné. |
 
 Kanály podání:
@@ -73,14 +87,12 @@ Společný základ obou formulářů: **dílčí základ daně § 7 v celých ko
 
 1. **Společný základ** (hotovo 15. 12. 2026): oddíl „Údaje pro podání“ v Nastavení, výpočet dílčího základu v celých korunách, výpočet měsíců výkonu. Opraví i první mezeru výše.
 2. **Přehled ČSSZ** (hotovo 15. 12. 2026): `podani.py` pro `OSVC25`, test proti vzorovému XML od ČSSZ, tlačítko v Přehledu. Na `OSVC26` se přepne, až vyjde (obvykle prosinec až leden). Předtím ověřit, jestli ePortál XML načte, jinak návod přes datovou schránku.
-3. **Přiznání DPFO** (asi 1,5 až 2 dny): víc vět a číselníků, kontroly EPO, vyzkoušet „Kontrolu písemnosti“ v MOJE daně se smyšlenými údaji.
+3. **Přiznání DPFO** (hotovo 15. 12. 2026): `DPFDP7` za roky 2025 a 2026, zkontrolované na portálu MOJE daně se smyšlenými údaji.
 
 Souhlasím s tipem začít přehledem ČSSZ: je menší a nepotřebuje číselníky kromě OSSZ. Jen ř. 20 je dílčí základ z přiznání, proto krok 1 počítá základ jednou pro oba formuláře.
 
-## Pro krok 3 (přiznání DPFO)
+## Co zbývá
 
-- Základ ř. 113 a ř. 37 je `dane.tax_base()`, přehled ČSSZ ho bere jako ř. 20. Nový modul pro přiznání ho má použít, ne počítat znovu. Zaokrouhlení příjmů a paušálu na koruny (matematicky) je předpoklad z pokynů „částky uveďte v celých Kč“. Přesné pravidlo pro výdaje paušálem v `DPFDP7` neověřeno, ověřit v pokynech MFin 5405 a v „Kontrole písemnosti“ v MOJE daně.
-- `Nastavení` už má finanční úřad a NACE jako volný text (bez číselníků). Chybí kód obce, titul a územní pracoviště UFO.
-- Rozšířit `podani.py` o stejný vzor jako `cssz()` (tabulka podporovaných roků, `ValueError` větou pro uživatele, náhled JSON) a endpoint `GET /api/podani/dap`. `server.py` má pro to připravený `Handler.podani`.
-- Kontrolní validátor XSD z `tests/test_podani.py` jde použít i pro `dpfdp7_epo2.xsd`, jen je schéma větší (víc `choice`/`group`, nejspíš bude potřeba jeho rozšíření).
+- V lednu 2027 zkontrolovat na portálu XML přiznání za rok 2026 (viz výše) a podívat se, jestli Finanční správa nezměnila `dpfdp7_epo2.xsd` (`diff` proti `tests/fixtures/DPFDP7.xsd`).
+- Zaplacené zálohy na daň, zaměstnání a další příjmy a slevy appka nezná, uživatel je doplní na portálu.
 - Vydání nové verze (zvýšit `VERSION`) zatím neproběhlo.

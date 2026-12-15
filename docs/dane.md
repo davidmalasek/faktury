@@ -11,7 +11,7 @@ Přijaté platby za rok ukazuje nahoře v Přehledu číslo **Příjmy**: zaplac
 
 Počítá se jen s příjmy z podnikání. Jiné příjmy (třeba brigáda), skutečné výdaje a sazba daně 23 % pro velmi vysoké příjmy se nezohledňují.
 
-> Částky jsou orientační a platí pro roky 2025 až 2027. Daňové přiznání appka nevyplní, přehled pro ČSSZ jen připraví (viz níže) a nenahrazuje účetní ani daňového poradce.
+> Částky jsou orientační a platí pro roky 2025 až 2027. Daňové přiznání a přehled pro ČSSZ appka jen připraví (viz níže) a nenahrazuje účetní ani daňového poradce.
 
 ## Upozornění na limity
 
@@ -26,6 +26,20 @@ Měsíc před termínem se připomínka zbarví oranžově, týden před ním č
 ## Podnikání jen část roku
 
 Když jsi nepodnikal celý rok, vyplň v Nastavení → Údaje pro podání, od kdy do kdy podnikáš. Rozhodná částka pro sociální pojištění se pak zkrátí o dvanáctinu (zaokrouhlenou nahoru) za každý měsíc bez činnosti, stejně jako v přehledu ČSSZ. Například při začátku v březnu 2026 je limit 117 521 − 2 × 9 794 = 97 933 Kč. Bez vyplněných dat se počítá celý rok.
+
+## Daňové přiznání
+
+V připomínce přiznání (od ledna) je tlačítko **XML pro finanční úřad**. Faktury z tvých příjmů a výdajového paušálu připraví soubor XML s přiznáním k dani z příjmů a ukážou hlavní čísla i to, co ještě doplnit. Nic neodesílají, přiznání odešleš sám.
+Potřebuje to v Nastavení → Údaje pro podání vyplněné rodné číslo, územní pracoviště finančního úřadu a kód činnosti (NACE). Titul a kód obce jsou nepovinné. Podporované jsou roky 2025 a 2026.
+Kód činnosti musí být z nového číselníku CZ‑NACE, který platí od roku 2026, a to i v přiznání za rok 2025. Starý kód portál odmítne.
+
+Odeslání: v portálu [MOJE daně](https://mojedane.gov.cz/pmd/epo/formulare) zvol **Načíst ze souboru** a vyber stažený soubor. Pak klikni na **Úprava ve formuláři**, doplň, co chybí, spusť **Protokol chyb** a přiznání odešli. Přiznání za rok 2026 portál přijme od 1. 1. 2027.
+
+- **Příjmy** (ř. 101) jsou přijaté platby za rok v celých korunách, **výdaje** (ř. 102) paušál z nich zaokrouhlený na nejbližší korunu, nejvýš do ročního stropu. Základ (ř. 37) je stejné číslo jako ř. 20 v přehledu pro ČSSZ.
+- **Daň** je 15 % ze základu zaokrouhleného dolů na stovky, minus sleva na poplatníka. Nad 36násobkem průměrné mzdy (2025: 1 676 052 Kč, 2026: 1 762 812 Kč) je to 23 %. Tuhle vyšší sazbu počítá jen přiznání, částka v Přehledu ne.
+- **Doplníš na portálu:** příjmy ze zaměstnání a brigád, nájem a další příjmy, děti, manžela nebo manželku, dary, penzijko, životní pojištění a hypotéku, a hlavně zálohy na daň, které už máš zaplacené. Bez nich je doplatek (ř. 91) celá daň.
+
+Při skutečných výdajích přiznání nepřipraví, protože výdaje nevede.
 
 ## Přehled pro ČSSZ
 

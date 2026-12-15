@@ -19,8 +19,8 @@ python3 import_data.py vydane.xml zalohove.xml --zkouska   # import z XML export
 Bez závislostí: backend na standardní knihovně Pythonu a frontend v čistém JavaScriptu.
 PDF vytváří knihovna pdfmake, přibalená ve `static/vendor`.
 Výpočet daně a pojistného (`yearlyDues` v `static/app.js`) testuje `tests/test_dane_js.py`: z app.js vyřízne potřebné konstanty a funkce a spustí je v JavaScriptCore přes `osascript -l JavaScript` (je na každém Macu, stejný engine jako okno appky). Mimo Mac použije Node.js, když je nainstalovaný, jinak se tyto testy přeskočí.
-Přehled pro ČSSZ staví `podani.py` (jen `xml.etree.ElementTree`) a počítá ho po řádcích formuláře podle Zadání pro programátory od ČSSZ. Společný základ pro přehled i budoucí přiznání je v `dane.py`: `tax_base` (dílčí základ daně § 7 v celých korunách) a `activity_months`. Endpoint je `GET /api/podani/cssz?rok=2026` (s `&nahled=1` vrátí JSON s řádky a kontrolním seznamem).
-Testy `tests/test_podani.py` kontrolují XML proti schématům a vzorovým XML od ČSSZ v `tests/fixtures` malým vlastním validátorem (validátor XSD ve standardní knihovně není) a řádky proti vzoru `OSVC26`. `tests/test_dane_js.py` hlídá, že `podani.py` a `yearlyDues` vyjdou stejně.
+Přehled pro ČSSZ staví `podani.py` (jen `xml.etree.ElementTree`) a počítá ho po řádcích formuláře podle Zadání pro programátory od ČSSZ. Přiznání k dani z příjmů (`DPFDP7`) staví tamtéž `dap()` podle Pokynů MFin 5405/1, finanční úřady a územní pracoviště jsou v `ciselniky.py`. Společný základ pro přehled i přiznání je v `dane.py`: `tax_base` (dílčí základ daně § 7 v celých korunách) a `activity_months`. Endpointy jsou `GET /api/podani/cssz?rok=2026` a `GET /api/podani/dap?rok=2026` (s `&nahled=1` vrátí JSON s řádky a kontrolním seznamem).
+Testy `tests/test_podani.py` kontrolují XML proti schématům a vzorovým XML od ČSSZ a Finanční správy v `tests/fixtures` malým vlastním validátorem (validátor XSD ve standardní knihovně není) a řádky proti vzoru `OSVC26`. `tests/test_dane_js.py` hlídá, že `podani.py` a `yearlyDues` vyjdou stejně.
 Testovací data: `FAKTURY_DATA=/jina/slozka FAKTURY_PORT=8799 python3 server.py`. Do iCloudu se zálohují, jen když nastavíš `FAKTURY_ICLOUD`, a do sdílené složky propojených aplikací se zapíšou, jen když nastavíš `PROPOJENI_DIR`.
 
 Vzhled, technika i texty jsou společné pro všechny propojené aplikace a popisuje je [styl.md](styl.md).
@@ -74,5 +74,6 @@ Jak se počítá daň a pojištění, popisuje [dane.md](dane.md). Sazby a limit
 - od roku 2027 se má vrátit sleva na studenta 4 020 Kč. Až bude platit, je potřeba ji přičíst k `TAX_CREDIT`.
 
 - v `podani.py` doplnit do `CSSZ_FORMS` nový formulář přehledu ČSSZ (jmenný prostor, rozhodná částka, minima a stropy, lhůty). ČSSZ ho zveřejňuje na cssz.gov.cz → Definice e-Podání OSVČ, obvykle v prosinci nebo v lednu. Schéma a vzorové XML ulož do `tests/fixtures` a porovnej s předchozím ročníkem (`diff`), schéma se mezi roky skoro nemění.
+- v `podani.py` doplnit rok do `DAP_FORMS` (36násobek průměrné mzdy z Pokynů k ř. 57, sleva na poplatníka). Porovnej `https://adisspr.mfcr.cz/adis/jepo/schema/dpfdp7_epo2.xsd` s `tests/fixtures/DPFDP7.xsd` a výsledné XML se smyšlenými údaji načti na mojedane.gov.cz → Elektronické formuláře → Načíst ze souboru a spusť Protokol chyb (funguje bez přihlášení, nic se neodesílá). Číselník v `ciselniky.py` porovnej s `https://mojedane.gov.cz/dpr/epo_ciselnik?C=pracufo`.
 
 Hranice upozornění na limity (75 % a 90 %) jsou v `static/charts.js` (`LIMIT_WARN`, `LIMIT_BAD`).
