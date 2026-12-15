@@ -1,13 +1,14 @@
-"""Přehled o příjmech a výdajích OSVČ pro ČSSZ jako XML (e-podání). Faktury soubor jen připraví,
-uživatel ho sám odešle (viz docs/podani-navrh.md). Řádky formuláře se počítají podle Zadání pro
-programátory od ČSSZ, XML se skládá jen přes xml.etree.ElementTree.
+"""Přehled o příjmech a výdajích OSVČ pro ČSSZ a přiznání k dani z příjmů (DPFO) jako XML. Faktury soubor
+jen připraví, uživatel ho sám odešle (viz docs/podani-navrh.md). Řádky přehledu se počítají podle Zadání pro
+programátory od ČSSZ, řádky přiznání podle Pokynů MFin 5405/1. XML se skládá jen přes xml.etree.ElementTree.
 
-Každý rok vychází nové schéma (OSVC25, OSVC26…). Tabulka CSSZ_FORMS drží, co se mezi roky mění:
-jmenný prostor, rozhodnou částku, minima a stropy a lhůty. Rok, který v ní není, ještě nevyšel."""
+Co se mezi roky mění, drží tabulky CSSZ_FORMS (každý rok nové schéma OSVC25, OSVC26…) a DAP_FORMS
+(schéma DPFDP7 platí od roku 2024, mění se částky). Rok, který v tabulce není, ještě nevyšel."""
 import re
 import xml.etree.ElementTree as ET
 from datetime import date
 
+import ciselniky
 import dane
 import db
 
@@ -32,6 +33,13 @@ VZ_RATE = 55   # vyměřovací základ: 55 % daňového základu
 TAX_RETURN_MIN = 50000  # do těchto příjmů (a bez jiných příjmů) se přiznání nepodává; stejně jako v app.js
 DATA_BOX_CSSZ = "5ffu6xk"  # datová schránka ČSSZ pro e-Podání
 INFO_URL = "https://www.cssz.gov.cz/web/cz/prehled-o-prijmech-a-vydajich"
+# Přiznání: high_from = 36násobek průměrné mzdy (Pokyny k ř. 57), nad ním je daň 23 %; credit = sleva na poplatníka (ř. 64).
+DAP_FORMS = {
+    2025: {"high_from": 1676052, "credit": 30840},
+    2026: {"high_from": 1762812, "credit": 30840},
+}
+TAX_RATE, TAX_RATE_HIGH = 15, 23  # %
+TAX_PORTAL_URL = "https://mojedane.gov.cz/pmd/epo/formulare"
 MONTHS = tuple(f"m{i}" for i in range(1, 14))  # m13 = celý rok („1–12“)
 
 
@@ -91,15 +99,19 @@ def _phone(value):
     return re.sub(r"^(\+|00)420", "", digits)
 
 
-def _person(settings):
-    """Údaje o osobě z Nastavení pro XML. Chybějící povinné údaje se ohlásí všechny najednou."""
+CSSZ_NEEDS = (("ossz", "kód OSSZ"),)
+DAP_NEEDS = (("tax_workplace", "územní pracoviště finančního úřadu"), ("nace", "kód činnosti (NACE)"))
+
+
+def _person(settings, needs=CSSZ_NEEDS):
+    """Údaje o osobě z Nastavení pro XML. Chybějící povinné údaje (společné a `needs`) se ohlásí všechny najednou."""
     missing = [label for key, label in (("name", "jméno"), ("street", "ulice a číslo"), ("city", "město"), ("zip", "PSČ"),
-                                        ("birth_number", "rodné číslo"), ("ossz", "kód OSSZ")) if not settings.get(key)]
+                                        ("birth_number", "rodné číslo"), *needs) if not settings.get(key)]
     if missing:
         raise ValueError(f"V Nastavení → Údaje pro podání doplň: {', '.join(missing)}.")
     title, first, last = split_name(settings["name"])
     street, number = split_street(settings["street"])
-    return {"tit": title, "fir": first, "sur": last, "str": street, "num": number,
+    return {"tit": settings.get("title") or title, "fir": first, "sur": last, "str": street, "num": number,
             "pnu": re.sub(r"\s", "", settings["zip"]), "cit": settings["city"],
             "bno": re.sub(r"\D", "", settings["birth_number"]), "den": db.birth_date(settings["birth_number"])}
 
@@ -220,24 +232,28 @@ def cssz(data, year, version="", today=None):
     r = {**rows(form, base["base"], len(months), side), "rok": year}
     xml = build_xml(form, person, settings, r, months, side, filing, version, today)
     return {"rok": year, "soubor": f"Prehled-CSSZ-{year}.xml", "xml": xml, "radky": _lines(r),
-            "kontrola": _checks(form, settings, person, base, r, months, side, filing)}
+            "kontrola": _checks(form, settings, person, base, r, months, side, filing),
+            "schranka": DATA_BOX_CSSZ, "odkaz": INFO_URL}
 
 
-def _lines(r):
-    return [{"radek": number, "popis": label, "hodnota": r[key]} for key, number, label in LINES if r.get(key) is not None]
+def _lines(r, lines=LINES):
+    return [{"radek": number, "popis": label, "hodnota": r[key]} for key, number, label in lines if r.get(key) is not None]
+
+
+def _money(n):
+    return f"{n:,}".replace(",", " ") + " Kč"
 
 
 def _checks(form, settings, person, base, r, months, side, filing):
     """Krátký seznam toho, co má uživatel před odesláním zkontrolovat."""
-    money = lambda n: f"{n:,}".replace(",", " ") + " Kč"  # noqa: E731
-    notes = [f"Příjmy {money(base['income'])} a výdajový paušál {base['rate']} % (ř. 20 = {money(r['pri'])}) jsou jen z Faktur. "
+    notes = [f"Příjmy {_money(base['income'])} a výdajový paušál {base['rate']} % (ř. 20 = {_money(r['pri'])}) jsou jen z Faktur. "
              "Jiné příjmy z podnikání tam nejsou."]
     notes.append(f"Měsíců podnikání je {len(months)} (ř. 21). Měsíce s nemocenskou nebo mateřskou appka neodečítá.")
     if side and not r["dp"]:
         limit = form["limit"] - _up(form["limit"], 12) * (12 - len(months))
-        notes.append(f"Základ je pod rozhodnou částkou {money(limit)}, takže sociální pojištění nevzniká a ř. 25 až 34 jsou nuly.")
+        notes.append(f"Základ je pod rozhodnou částkou {_money(limit)}, takže sociální pojištění nevzniká a ř. 25 až 34 jsou nuly.")
     elif r["ned"] > 0:
-        notes.append(f"Doplatek pojistného {money(r['ned'])} (ř. 34) zaplať do 8 dnů po podání přehledu. "
+        notes.append(f"Doplatek pojistného {_money(r['ned'])} (ř. 34) zaplať do 8 dnů po podání přehledu. "
                      "Zaplacené zálohy na důchodové pojištění (ř. 33) appka nezná, je tam 0.")
     notes.append(f"Ř. 39 (povinnost podat přiznání) je nastavená na {'ano' if filing else 'ne'} podle příjmů"
                  f"{', ř. 40 počítá s elektronickým podáním po 1. dubnu' if filing else ''}. Když máš jiné příjmy, ověř to.")
@@ -245,4 +261,118 @@ def _checks(form, settings, person, base, r, months, side, filing):
         notes.append("Důvod vedlejší činnosti doložíš ČSSZ nejpozději do konce měsíce po podání přehledu.")
     notes.append(f"Jméno je rozdělené na {person['fir']} (jméno) a {person['sur']} (příjmení), adresa na ulici „{person['str']}“ "
                  f"a číslo {person['num']}.")
+    return notes
+
+
+# ---------- přiznání k dani z příjmů (DPFDP7) ----------
+
+DAP_LINES = (
+    ("income", "101", "Příjmy z podnikání"), ("expenses", "102", "Výdaje paušálem"), ("base", "37", "Základ daně z podnikání"),
+    ("rounded", "56", "Základ zaokrouhlený na stovky"), ("tax", "60", "Daň před slevami"),
+    ("credit", "64", "Sleva na poplatníka"), ("after", "77", "Daň po slevě"), ("due", "91", "Zbývá doplatit"),
+)
+# Nejdelší texty, které formulář přijme (maxLength v dpfdp7_epo2.xsd).
+DAP_LIMITS = {"prijmeni": (36, "Příjmení"), "jmeno": (30, "Jméno"), "titul": (10, "Titul"), "ulice": (38, "Ulice"),
+              "naz_obce": (48, "Město"), "c_orient": (4, "Číslo orientační"), "c_telef": (14, "Telefon"), "email": (255, "E-mail")}
+
+
+def dap_rows(form, base):
+    """Řádky přiznání, když jsou jediné příjmy z podnikání (§ 7). `base` je výsledek dane.tax_base().
+    Daň na ř. 57 je na haléře (tady v haléřích, aby se nepočítalo s desetinnými čísly), na ř. 60 celé koruny nahoru."""
+    rounded = base["base"] // 100 * 100
+    low = min(rounded, form["high_from"])
+    cents = low * TAX_RATE + (rounded - low) * TAX_RATE_HIGH
+    tax = _up(cents, 100)
+    after = max(0, tax - form["credit"])
+    return {"income": base["income"], "expenses": base["expenses"], "base": base["base"], "rounded": rounded,
+            "exact": f"{cents // 100}.{cents % 100:02d}", "tax": tax, "credit": form["credit"], "after": after, "due": after}
+
+
+def split_number(number):
+    """„1868/28a“ → (popisné „1868“, orientační „28a“). Samotné číslo s písmenem („12a“) je orientační."""
+    first, _, second = number.partition("/")
+    if not second and not first.isdigit():
+        return "", first
+    return re.sub(r"\D", "", first), second
+
+
+def _cz_date(iso):
+    return f"{iso[8:10]}.{iso[5:7]}.{iso[:4]}"
+
+
+def _attrs(**values):
+    """Atributy věty bez prázdných hodnot (nula zůstává)."""
+    return {k: str(v) for k, v in values.items() if v not in (None, "")}
+
+
+def build_dap_xml(person, settings, base, r, year, months, version=""):
+    """XML přiznání podle dpfdp7_epo2.xsd. Nevyplněné řádky se vynechávají, ř. 61 a 77a kontrola portálu chce i s nulou."""
+    workplace = settings["tax_workplace"]
+    pop, orient = split_number(person["num"])
+    who = _attrs(prijmeni=person["sur"], jmeno=person["fir"], titul=person["tit"], ulice=person["str"], c_orient=orient,
+                 naz_obce=person["cit"], c_telef=_phone(settings.get("phone")), email=settings.get("email"))
+    for key, (limit, label) in DAP_LIMITS.items():
+        if len(who.get(key, "")) > limit:
+            raise ValueError(f"{label} v Nastavení zkrať, do formuláře přiznání se vejde nejvýš {limit} znaků.")
+    root = ET.Element("Pisemnost", {"nazevSW": "Faktury", "verzeSW": version})
+    form = ET.SubElement(root, "DPFDP7", {"verzePis": "01.01"})
+    ET.SubElement(form, "VetaD", _attrs(
+        k_uladis="DPF", dokument="DP7", dap_typ="B", rok=year, zdobd_od=f"01.01.{year}", zdobd_do=f"31.12.{year}",
+        c_ufo_cil=ciselniky.WORKPLACES[workplace], pln_moc="N", audit="N", prop_zahr="N",
+        da_slezap=r["exact"], da_celod13=r["tax"], kc_dztrata=0, kc_op15_1a=r["credit"], uhrn_slevy35ba=r["credit"],
+        da_slevy35ba=r["after"], da_slevy35c=r["after"], kc_dan_celk=r["after"], kc_dan_po_db=r["after"],
+        kc_db_po_odpd=0, kc_zbyvpred=r["due"]))
+    ET.SubElement(form, "VetaP", {**who, **_attrs(
+        c_pracufo=workplace, dic=person["bno"], rod_c=person["bno"], c_pop=pop, c_obce=settings.get("obec_code"),
+        psc=person["pnu"], k_stat="CZ", stat="ČESKÁ REPUBLIKA")})
+    ET.SubElement(form, "VetaO", _attrs(kc_zd7=r["base"], kc_uhrn=r["base"], kc_zakldan23=r["base"], kc_zakldan=r["base"]))
+    ET.SubElement(form, "VetaS", _attrs(kc_zdsniz=r["base"], kc_zdzaokr=r["rounded"], da_dan16=r["exact"]))
+    ET.SubElement(form, "VetaB", _attrs(priloha1=1, priloh_celk=1))
+    start, end = settings.get("activity_start") or "", settings.get("activity_end") or ""
+    ET.SubElement(form, "VetaT", _attrs(
+        c_nace=int(settings["nace"]), m_podnik=len(months), vyd7proc="A", pr_sazba=base["rate"],
+        d_zahcin=_cz_date(start) if start[:4] == str(year) else "", d_ukoncin=_cz_date(end) if end[:4] == str(year) else "",
+        pr_prij7=r["income"], pr_vyd7=r["expenses"], celk_pr_prij7=r["income"], celk_pr_vyd7=r["expenses"],
+        kc_prij7=r["income"], kc_vyd7=r["expenses"], kc_hosp_rozd=r["base"], kc_zd7p=r["base"]))
+    ET.indent(root)
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def dap(data, year, version="", today=None):
+    """Přiznání k dani z příjmů za rok, stejný výsledek i chyby jako cssz()."""
+    year = int(year)
+    form = DAP_FORMS.get(year)
+    if not form:
+        if year > max(DAP_FORMS):
+            raise ValueError(f"Formulář přiznání za rok {year} ještě nevyšel. Finanční správa ho zveřejňuje obvykle na konci roku.")
+        raise ValueError(f"Přiznání umí Faktury za roky {min(DAP_FORMS)} až {max(DAP_FORMS)}.")
+    settings = db.get_settings(data)
+    person = _person(settings, DAP_NEEDS)
+    months = dane.activity_months(settings, year)
+    if not months:
+        raise ValueError(f"Podle Nastavení jsi v roce {year} nepodnikal(a). Zkontroluj v Údajích pro podání, od kdy do kdy podnikáš.")
+    base = dane.tax_base(data, year)
+    if base["actual_expenses"]:
+        raise ValueError("Při skutečných výdajích appka základ daně nezná, protože výdaje nevede. Přiznání vyplň v portálu MOJE daně.")
+    r = dap_rows(form, base)
+    xml = build_dap_xml(person, settings, base, r, year, months, version)
+    return {"rok": year, "soubor": f"Priznani-{year}.xml", "xml": xml, "radky": _lines(r, DAP_LINES),
+            "kontrola": _dap_checks(settings, person, base, r, year, today or date.today()), "odkaz": TAX_PORTAL_URL}
+
+
+def _dap_checks(settings, person, base, r, year, today):
+    """Krátký seznam toho, co má uživatel v portálu zkontrolovat nebo doplnit."""
+    notes = []
+    if today.year <= year:
+        notes.append(f"Rok {year} ještě neskončil. Portál přijme přiznání za něj až od 1. 1. {year + 1}.")
+    notes.append(f"Příjmy {_money(base['income'])} a výdajový paušál {base['rate']} % jsou jen z Faktur. "
+                 "Jiné příjmy (zaměstnání, brigády, nájem, prodej majetku) v portálu doplň.")
+    notes.append("Ze slev je tam jen základní sleva na poplatníka. Děti, manžela nebo manželku, dary, penzijko, životní pojištění "
+                 "a hypotéku doplň v portálu.")
+    if r["due"]:
+        notes.append(f"Doplatek {_money(r['due'])} (ř. 91) nepočítá se zálohami na daň, které už máš zaplacené (ř. 84 a 85).")
+    notes.append(f"Kód činnosti {settings['nace']} musí být z číselníku platného od roku 2026, i když podáváš přiznání za rok 2025. "
+                 "Starý kód portál odmítne.")
+    notes.append(f"Přiznání je pro {ciselniky.workplace_name(settings['tax_workplace'])}. Jméno je rozdělené na {person['fir']} (jméno) "
+                 f"a {person['sur']} (příjmení).")
     return notes
