@@ -203,6 +203,18 @@ class CrossCheckTests(unittest.TestCase):
             self.assertEqual(form["limit"], got["limits"][str(year)])
         self.assertEqual({int(k): v for k, v in got["caps"].items()}, dane.EXPENSE_CAPS)
         self.assertEqual((podani.DP_RATE / 10, podani.VZ_RATE), tuple(got["rates"]))
+        self.assertEqual(run_js("[TAX_RATE, TAX_CREDIT]"), [podani.TAX_RATE, podani.DAP_FORMS[2026]["credit"]])
+
+    def test_tax_matches_yearly_dues(self):
+        """Daň v přiznání (ř. 91) a v Přehledu vyjde stejně, dokud je základ pod hranicí pro 23 % (tu yearlyDues nezná)."""
+        incomes = list(range(0, 2_400_000, 5 * 7919))  # násobky pěti: paušál 60 % dá celé koruny
+        js = run_js(f"{json.dumps(incomes)}.map(i => yearlyDues(i, 60, null).tax)")
+        for year, form in podani.DAP_FORMS.items():
+            for income, tax in zip(incomes, js):
+                expenses = min(income * 60 // 100, dane.EXPENSE_CAPS[60])
+                base = {"income": income, "expenses": expenses, "base": income - expenses}
+                with self.subTest(rok=year, prijmy=income):
+                    self.assertEqual(podani.dap_rows(form, base)["due"], tax)
 
     def test_social_insurance_matches_yearly_dues(self):
         """Vedlejší činnost: totéž, kdy pojištění vzniká, a stejná výše pojistného. Základ i příjmy jsou v celých korunách
