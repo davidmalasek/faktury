@@ -135,6 +135,26 @@ class DataTests(TempData):
                 db.save_settings(data, {"expense_rate": "55"})  # neplatný paušál → nic se neuloží
         self.assertEqual(self.stored()["settings"]["expense_rate"], 40)
 
+    def test_filing_settings(self):
+        """Údaje pro podání: rodné číslo a spol. se srovnají do jednoho zápisu, neplatné se odmítnou."""
+        with db.open_data(True) as data:
+            s = db.save_settings(data, {"birth_number": "720321 2676", "ossz": " 122 ", "data_box": "RSSCFMB",
+                                        "vs_osvc": "5557446701", "side_reason": "student",
+                                        "activity_start": "2026-03-10", "activity_end": ""})
+            self.assertEqual((s["birth_number"], s["ossz"], s["data_box"]), ("720321/2676", "122", "rsscfmb"))
+            self.assertEqual(db.birth_date(s["birth_number"]), "1972-03-21")
+            self.assertEqual(db.birth_date("7253212677"), None)  # špatný kontrolní součet
+            self.assertEqual(db.birth_date("540321/123"), None)  # devítimístná čísla jsou jen do roku 1953
+            self.assertEqual(db.birth_date("530321/123"), "1953-03-21")
+        for bad in ({"birth_number": "720321/2677"}, {"ossz": "12"}, {"vs_osvc": "12ab"}, {"data_box": "krátké"},
+                    {"side_reason": "jiný"}, {"activity_start": "2026-05-01", "activity_end": "2026-04-30"}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                with db.open_data(True) as data:
+                    db.save_settings(data, bad)
+        self.assertEqual(self.stored()["settings"]["ossz"], "122")  # po chybě zůstaly původní hodnoty
+        with db.open_data() as data:
+            self.assertNotIn("birth_number", db.supplier_from_settings(db.get_settings(data)))  # na faktuře nejsou
+
     def test_supplier_is_frozen_unless_refresh_requested(self):
         with db.open_data(True) as data:
             db.save_settings(data, {"name": "Starý název"})

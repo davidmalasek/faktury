@@ -46,7 +46,18 @@ DEFAULT_SETTINGS = {
     "side_activity": True,  # vedlejší činnost (student) – přehled hlídá limit pro sociální pojištění
     "expense_rate": 60,     # výdajový paušál v %, 0 = skutečné výdaje
     "tax_return_filed": 0,  # rok, za který je daňové přiznání podané (odkliknutá připomínka, viz dane.py)
+    # Údaje pro podání (přehled ČSSZ, viz podani.py). Na fakturách nejsou.
+    "birth_number": "",     # rodné číslo, ukládá se jako 123456/7890
+    "ossz": "",             # třímístný kód pracoviště ČSSZ (OSSZ)
+    "vs_osvc": "",          # variabilní symbol OSVČ pro důchodové pojištění
+    "tax_office": "",       # finanční úřad
+    "nace": "",             # kód činnosti (NACE)
+    "data_box": "",         # ID datové schránky
+    "side_reason": "",      # důvod vedlejší činnosti: student | zamestnani
+    "activity_start": "",   # první den podnikání (prázdné = celý rok)
+    "activity_end": "",     # poslední den podnikání (prázdné = pořád podnikám)
 }
+SIDE_REASONS = ("student", "zamestnani")
 EXPENSE_RATES = (80, 60, 40, 0)
 # Údaje dodavatele, které se při vystavení „zmrazí“ do faktury.
 SUPPLIER_FIELDS = ("name", "street", "city", "zip", "ico", "registration", "account",
@@ -337,8 +348,53 @@ def save_settings(data, values):
             s[key] = _text(v)
     if s["expense_rate"] not in EXPENSE_RATES:
         raise ValueError("Výdajový paušál může být 80, 60 nebo 40 %, případně skutečné výdaje.")
+    _clean_filing(s)
     data["settings"] = s
     return s
+
+
+def birth_date(number):
+    """Datum narození z rodného čísla (ISO), nebo None, když číslo nevypadá platně. 2004+: měsíc +20, ženy +50."""
+    digits = re.sub(r"\D", "", number or "")
+    if len(digits) not in (9, 10):
+        return None
+    yy, mm, dd = int(digits[:2]), int(digits[2:4]), int(digits[4:6])
+    if len(digits) == 10:
+        if int(digits) % 11 and not (int(digits[:9]) % 11 == 10 and digits[9] == "0"):
+            return None
+        year = 1900 + yy if yy >= 54 else 2000 + yy
+    elif yy < 54:
+        year = 1900 + yy
+    else:
+        return None  # devítimístná čísla jsou jen do roku 1953
+    mm = mm - 50 if mm > 50 else mm
+    mm = mm - 20 if mm > 20 and year >= 2004 else mm
+    try:
+        return date(year, mm, dd).isoformat()
+    except ValueError:
+        return None
+
+
+def _clean_filing(s):
+    """Údaje pro podání: srovná zápis (bez mezer a lomítek) a ohlídá, aby šly přečíst."""
+    if s["birth_number"]:
+        digits = re.sub(r"[\s/]", "", s["birth_number"])
+        if not digits.isdigit() or not birth_date(digits):
+            raise ValueError("Rodné číslo nevypadá platně. Zadej ho jako 123456/7890.")
+        s["birth_number"] = f"{digits[:6]}/{digits[6:]}"
+    for key, label, size in (("ossz", "Kód OSSZ", (3, 3)), ("vs_osvc", "Variabilní symbol", (1, 10))):
+        s[key] = re.sub(r"\s", "", s[key])
+        if s[key] and not (s[key].isdigit() and size[0] <= len(s[key]) <= size[1]):
+            raise ValueError(f"{label} zadej jako {'třímístné číslo' if size[0] == 3 else 'číslo (nejvýš 10 číslic)'}.")
+    s["data_box"] = re.sub(r"\s", "", s["data_box"]).lower()
+    if s["data_box"] and not re.fullmatch(r"[a-z0-9]{7}", s["data_box"]):
+        raise ValueError("ID datové schránky má 7 znaků (písmena a číslice), třeba abc1234.")
+    if s["side_reason"] not in ("", *SIDE_REASONS):
+        raise ValueError("Důvod vedlejší činnosti může být student nebo zaměstnání.")
+    start, end = (_date(s[k], label) if s[k] else "" for k, label in (("activity_start", "Začátek podnikání"), ("activity_end", "Konec podnikání")))
+    if start and end and end < start:
+        raise ValueError("Podnikání nemůže skončit dřív, než začalo.")
+    s["activity_start"], s["activity_end"] = start, end
 
 
 def supplier_from_settings(settings):

@@ -1462,7 +1462,7 @@ async function viewSettings() {
           <div class="grid">
             <div class="c6">
               <label class="check"><input type="checkbox" name="side_activity" ${s.side_activity ? 'checked' : ''}> Vedlejší činnost (podnikám při studiu nebo zaměstnání)</label>
-              <span class="hint">Přehled pak hlídá limit, do kterého se neplatí sociální pojištění. Když vedlejší činnost netrvá celý rok (dostuduješ, dovršíš 26 let), limit se poměrně krátí.</span>
+              <span class="hint">Přehled pak hlídá limit, do kterého se neplatí sociální pojištění. Když podnikáš jen část roku, vyplň níže v Údajích pro podání, od kdy do kdy. Limit se pak poměrně krátí.</span>
             </div>
             <label class="c3">Výdajový paušál<select name="expense_rate">${EXPENSE_RATES.map(([v, t]) => `<option value="${v}" ${Number(s.expense_rate) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
             <div class="c6">${taxReturn.season ? `
@@ -1470,6 +1470,22 @@ async function viewSettings() {
               <span class="hint">Od ledna Přehled připomíná, do kdy přiznání za minulý rok podat. Když je podané, připomínka zmizí.</span>` : `
               <span class="hint">Daňové přiznání za rok ${taxReturn.year + 1} ti Přehled připomene od ledna.</span>`}
             </div>
+          </div>
+        </section>
+        <section class="card">
+          <h2>Údaje pro podání</h2>
+          <p class="hint" style="margin-top:0">Potřebuje je přehled pro ČSSZ a později přiznání k dani z příjmů. Na fakturách nejsou a zůstávají jen u tebe.</p>
+          <div class="grid">
+            ${field('Rodné číslo', 'name="birth_number" inputmode="numeric" spellcheck="false" placeholder="123456/7890"', s.birth_number, { cls: 'c2' })}
+            ${field('Kód OSSZ', 'name="ossz" inputmode="numeric" maxlength="3" spellcheck="false" placeholder="123"', s.ossz, { cls: 'c1' })}
+            ${field('Variabilní symbol OSVČ', 'name="vs_osvc" inputmode="numeric" spellcheck="false"', s.vs_osvc, { cls: 'c2' })}
+            ${field('ID datové schránky', 'name="data_box" spellcheck="false" maxlength="7" placeholder="abc1234"', s.data_box, { cls: 'c1' })}
+            ${field('Finanční úřad', 'name="tax_office"', s.tax_office, { cls: 'c3' })}
+            ${field('Kód činnosti (NACE)', 'name="nace" inputmode="numeric" spellcheck="false"', s.nace, { cls: 'c3' })}
+            <label class="c3">Důvod vedlejší činnosti<select name="side_reason">${[['', 'Nevybráno'], ['student', 'Studium (do 26 let)'], ['zamestnani', 'Zaměstnání']].map(([v, t]) => `<option value="${v}" ${s.side_reason === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+            ${field('Podnikám od (nepovinné)', 'name="activity_start"', s.activity_start, { cls: 'c1', type: 'date' })}
+            ${field('Do (nepovinné)', 'name="activity_end"', s.activity_end, { cls: 'c2', type: 'date' })}
+            <span class="hint c6">Kód OSSZ a variabilní symbol najdeš na dokladech od ČSSZ. Když nepodnikáš celý rok, vyplň od kdy do kdy. Prázdné pole znamená celý rok. Podle toho se krátí limit pro sociální pojištění.</span>
           </div>
         </section>
         <section class="card">
