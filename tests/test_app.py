@@ -140,13 +140,16 @@ class DataTests(TempData):
         with db.open_data(True) as data:
             s = db.save_settings(data, {"birth_number": "720321 2676", "ossz": " 122 ", "data_box": "RSSCFMB",
                                         "vs_osvc": "5557446701", "side_reason": "student",
-                                        "activity_start": "2026-03-10", "activity_end": ""})
+                                        "activity_start": "2026-03-10", "activity_end": "",
+                                        "title": " Ing. ", "tax_workplace": "2507", "obec_code": "564 567", "nace": "90.13"})
+            self.assertEqual((s["title"], s["tax_workplace"], s["obec_code"], s["nace"]), ("Ing.", "2507", "564567", "901300"))
             self.assertEqual((s["birth_number"], s["ossz"], s["data_box"]), ("720321/2676", "122", "rsscfmb"))
             self.assertEqual(db.birth_date(s["birth_number"]), "1972-03-21")
             self.assertEqual(db.birth_date("7253212677"), None)  # špatný kontrolní součet
             self.assertEqual(db.birth_date("540321/123"), None)  # devítimístná čísla jsou jen do roku 1953
             self.assertEqual(db.birth_date("530321/123"), "1953-03-21")
         for bad in ({"birth_number": "720321/2677"}, {"ossz": "12"}, {"vs_osvc": "12ab"}, {"data_box": "krátké"},
+                    {"title": "doc. Ing. Ph.D."}, {"tax_workplace": "9999"}, {"obec_code": "123"}, {"nace": "umění"}, {"nace": "90"},
                     {"side_reason": "jiný"}, {"activity_start": "2026-05-01", "activity_end": "2026-04-30"}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 with db.open_data(True) as data:

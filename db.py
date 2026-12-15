@@ -13,6 +13,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
+import ciselniky
 import propojeni
 
 APP_ID = "faktury"
@@ -46,12 +47,14 @@ DEFAULT_SETTINGS = {
     "side_activity": True,  # vedlejší činnost (student) – přehled hlídá limit pro sociální pojištění
     "expense_rate": 60,     # výdajový paušál v %, 0 = skutečné výdaje
     "tax_return_filed": 0,  # rok, za který je daňové přiznání podané (odkliknutá připomínka, viz dane.py)
-    # Údaje pro podání (přehled ČSSZ, viz podani.py). Na fakturách nejsou.
+    # Údaje pro podání (přehled ČSSZ a přiznání, viz podani.py). Na fakturách nejsou.
+    "title": "",            # titul před i za jménem (prázdné = vezme se ze jména)
     "birth_number": "",     # rodné číslo, ukládá se jako 123456/7890
     "ossz": "",             # třímístný kód pracoviště ČSSZ (OSSZ)
     "vs_osvc": "",          # variabilní symbol OSVČ pro důchodové pojištění
-    "tax_office": "",       # finanční úřad
-    "nace": "",             # kód činnosti (NACE)
+    "tax_workplace": "",    # kód územního pracoviště finančního úřadu (viz ciselniky.py), úřad plyne z něj
+    "obec_code": "",        # kód obce bydliště (RÚIAN), v přiznání nepovinný
+    "nace": "",             # kód hlavní činnosti (CZ-NACE), ukládá se na 6 číslic: 90.13 = 901300
     "data_box": "",         # ID datové schránky
     "side_reason": "",      # důvod vedlejší činnosti: student | zamestnani
     "activity_start": "",   # první den podnikání (prázdné = celý rok)
@@ -386,6 +389,17 @@ def _clean_filing(s):
         s[key] = re.sub(r"\s", "", s[key])
         if s[key] and not (s[key].isdigit() and size[0] <= len(s[key]) <= size[1]):
             raise ValueError(f"{label} zadej jako {'třímístné číslo' if size[0] == 3 else 'číslo (nejvýš 10 číslic)'}.")
+    if len(s["title"]) > 10:
+        raise ValueError("Titul zkrať, do formulářů se vejde nejvýš 10 znaků.")
+    if s["tax_workplace"] and s["tax_workplace"] not in ciselniky.WORKPLACES:
+        raise ValueError("Vyber územní pracoviště finančního úřadu ze seznamu.")
+    s["obec_code"] = re.sub(r"\s", "", s["obec_code"])
+    if s["obec_code"] and not re.fullmatch(r"[0-9]{6}", s["obec_code"]):
+        raise ValueError("Kód obce je šestimístné číslo, třeba 564567.")
+    nace = re.sub(r"[\s.]", "", s["nace"])
+    if nace and not re.fullmatch(r"[0-9]{4,6}", nace):
+        raise ValueError("Kód činnosti (NACE) zadej jako 4 až 6 číslic, třeba 90.13 nebo 901300.")
+    s["nace"] = nace.ljust(6, "0") if nace else ""
     s["data_box"] = re.sub(r"\s", "", s["data_box"]).lower()
     if s["data_box"] and not re.fullmatch(r"[a-z0-9]{7}", s["data_box"]):
         raise ValueError("ID datové schránky má 7 znaků (písmena a číslice), třeba abc1234.")
