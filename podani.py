@@ -207,9 +207,9 @@ def cssz(data, year, version="", today=None):
         raise ValueError(f"Přehled pro ČSSZ umí Faktury za roky {min(CSSZ_FORMS)} až {max(CSSZ_FORMS)}.")
     settings = db.get_settings(data)
     side = bool(settings["side_activity"])
+    person = _person(settings)
     if side and not settings["side_reason"]:
         raise ValueError("V Nastavení → Údaje pro podání vyber důvod vedlejší činnosti (studium, nebo zaměstnání).")
-    person = _person(settings)
     months = dane.activity_months(settings, year)
     if not months:
         raise ValueError(f"Podle Nastavení jsi v roce {year} nepodnikal(a). Zkontroluj v Údajích pro podání, od kdy do kdy podnikáš.")

@@ -817,6 +817,29 @@ class ServerTests(TempData):
         self.assertEqual(self.stored()["incomes"], [])
         self.assertEqual(self.call("GET", f"/api/incomes/{inc['id']}")[0], 404)
 
+    def test_cssz_overview_endpoint(self):
+        """XML ke stažení, s ?nahled=1 čísla řádků; chybějící údaje a neznámý rok se hlásí větou."""
+        status, body = self.call("GET", "/api/podani/cssz?rok=2026&nahled=1")
+        self.assertEqual(status, 400)
+        self.assertIn("doplň", body["error"])
+        self.call("PUT", "/api/settings", {"name": "Jan Novák", "street": "Dlouhá 12", "city": "Praha", "zip": "110 00",
+                                           "birth_number": "7203212676", "ossz": "122", "side_activity": False})
+        self.call("POST", "/api/incomes", {"date": "2026-05-04", "amount": "100000", "payer": "Pořadatel"})
+        status, body = self.call("GET", "/api/podani/cssz?rok=2026&nahled=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["soubor"], "Prehled-CSSZ-2026.xml")
+        self.assertEqual(body["radky"][0], {"radek": "20", "popis": "Daňový základ", "hodnota": 40000})
+        self.assertNotIn("xml", body)
+        self.assertEqual(body["schranka"], "5ffu6xk")
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/podani/cssz?rok=2026") as r:
+            self.assertEqual(r.headers["Content-Disposition"], 'attachment; filename="Prehled-CSSZ-2026.xml"')
+            self.assertEqual(r.headers["Content-Type"], "application/xml; charset=utf-8")
+            self.assertIn(b'xmlns="http://schemas.cssz.cz/OSVC2026"', r.read())
+        status, body = self.call("GET", "/api/podani/cssz?rok=2027")
+        self.assertEqual((status, "ještě nevyšel" in body["error"]), (400, True))
+        self.assertEqual(self.call("GET", "/api/podani/cssz")[0], 400)
+        self.assertEqual(self.call("GET", "/api/podani/dap?rok=2026")[0], 404)
+
     def test_rejects_foreign_sites(self):
         status, _ = self.call("POST", "/api/contacts", {"name": "X"}, headers={"Origin": "https://evil.example"})
         self.assertEqual(status, 403)

@@ -12,10 +12,11 @@ import webbrowser
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import dane
 import db
+import podani
 import propojeni
 import update
 
@@ -81,6 +82,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Rev", db.revision())  # okno tak pozná, že změnu udělalo samo
         for k, v in (headers or {}).items():
             self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_download(self, body, name, ctype="application/xml; charset=utf-8"):
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -197,6 +207,9 @@ class Handler(BaseHTTPRequestHandler):
         if res == "rev" and method == "GET":
             return self.send_json({"rev": db.revision()})
 
+        if res == "podani" and method == "GET":
+            return self.podani(rid, parse_qs(urlparse(self.path).query))
+
         upload = method == "PUT" and sub in ("pdf", "doc")
         body = self.read_json() if method in ("POST", "PUT") and not upload else None
         content = self.read_upload(sub) if upload else None
@@ -215,6 +228,20 @@ class Handler(BaseHTTPRequestHandler):
             subprocess.run(["open", "-R", str(target)], check=False)
             result = {"ok": True}
         self.send_json(result, status, headers)
+
+    def podani(self, kind, query):
+        """GET /api/podani/cssz?rok=2026 stáhne XML přehledu pro ČSSZ, s &nahled=1 vrátí čísla řádků a co zkontrolovat."""
+        if kind != "cssz":
+            return self.send_error_json(404, "Neznámá adresa.")
+        year = (query.get("rok") or [""])[0]
+        if not year.isdigit():
+            raise ValueError("Chybí rok, za který přehled chceš.")
+        with db.open_data() as data:
+            result = podani.cssz(data, year, version=update.current_version())
+        if "nahled" in query:
+            return self.send_json({**{k: v for k, v in result.items() if k != "xml"},
+                                   "schranka": podani.DATA_BOX_CSSZ, "odkaz": podani.INFO_URL})
+        self.send_download(result["xml"], result["soubor"])
 
     def read_upload(self, sub):
         allowed = DOC_TYPES if sub == "doc" else ("application/pdf",)
