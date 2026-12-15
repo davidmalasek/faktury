@@ -362,7 +362,7 @@ async function viewDashboard(params) {
         <a class="kpi" href="#/faktury?rok=vse&stav=po-splatnosti"><div class="k">Po splatnosti</div><div class="v${overdue.length ? ' bad' : ''}">${Fmt.money0(sumToPay(overdue))}</div><div class="d">${plural(overdue.length, 'faktura', 'faktury', 'faktur')}</div></a>
       </div>
       <div class="dash-grid">
-        <section class="card">
+        <section class="card chart-card">
           <div class="card-head"><h2>Fakturace po měsících</h2><span class="muted">${year} · podle data vystavení</span></div>
           <div id="months"></div>
         </section>

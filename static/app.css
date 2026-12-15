@@ -287,8 +287,12 @@ h1 .status { font-size: 15px; font-weight: 500; letter-spacing: 0; }
 .kpi .d { font-size: 13px; color: var(--muted); margin-top: 2px; }
 a.kpi { color: inherit; transition: background-color 0.15s; }
 a.kpi:hover { text-decoration: none; background: var(--card-hover); }
-.dash-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.dash-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
 .dash-grid > * { margin: 0; }
+/* graf po měsících vyplní celou výšku, i když je vedle vyšší karta */
+.chart-card { display: flex; flex-direction: column; }
+.chart-card > #months, .chart-card .colchart { flex: 1; display: flex; flex-direction: column; }
+.chart-card .colchart .plot { flex: 1; min-height: 220px; }
 .dash-grid > .wide { grid-column: 1 / -1; }
 @media (max-width: 860px) { .dash-grid { grid-template-columns: 1fr; } }
 .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
