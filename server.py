@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+import ciselniky
 import dane
 import db
 import podani
@@ -230,17 +231,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(result, status, headers)
 
     def podani(self, kind, query):
-        """GET /api/podani/cssz?rok=2026 stáhne XML přehledu pro ČSSZ, s &nahled=1 vrátí čísla řádků a co zkontrolovat."""
-        if kind != "cssz":
+        """GET /api/podani/cssz?rok=2026 stáhne XML přehledu pro ČSSZ a /api/podani/dap?rok=2026 XML přiznání,
+        s &nahled=1 vrátí čísla řádků a co zkontrolovat. /api/podani/pracoviste je seznam finančních úřadů do Nastavení."""
+        if kind == "pracoviste":
+            return self.send_json(ciselniky.workplaces())
+        build = {"cssz": podani.cssz, "dap": podani.dap}.get(kind)
+        if not build:
             return self.send_error_json(404, "Neznámá adresa.")
         year = (query.get("rok") or [""])[0]
         if not year.isdigit():
-            raise ValueError("Chybí rok, za který přehled chceš.")
+            raise ValueError("Chybí rok, za který soubor chceš.")
         with db.open_data() as data:
-            result = podani.cssz(data, year, version=update.current_version())
+            result = build(data, year, version=update.current_version())
         if "nahled" in query:
-            return self.send_json({**{k: v for k, v in result.items() if k != "xml"},
-                                   "schranka": podani.DATA_BOX_CSSZ, "odkaz": podani.INFO_URL})
+            return self.send_json({k: v for k, v in result.items() if k != "xml"})
         self.send_download(result["xml"], result["soubor"])
 
     def read_upload(self, sub):

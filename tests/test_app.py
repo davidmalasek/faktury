@@ -841,7 +841,26 @@ class ServerTests(TempData):
         status, body = self.call("GET", "/api/podani/cssz?rok=2027")
         self.assertEqual((status, "ještě nevyšel" in body["error"]), (400, True))
         self.assertEqual(self.call("GET", "/api/podani/cssz")[0], 400)
-        self.assertEqual(self.call("GET", "/api/podani/dap?rok=2026")[0], 404)
+        self.assertEqual(self.call("GET", "/api/podani/neco?rok=2026")[0], 404)
+
+    def test_tax_return_endpoint(self):
+        """Přiznání: stejné chování jako přehled pro ČSSZ, seznam územních pracovišť do Nastavení."""
+        status, offices = self.call("GET", "/api/podani/pracoviste")
+        self.assertEqual((status, len(offices), offices[0]["pracoviste"][0]), (200, 14, ["2001", "Praha 1"]))
+        status, body = self.call("GET", "/api/podani/dap?rok=2025&nahled=1")
+        self.assertEqual(status, 400)
+        self.assertIn("územní pracoviště", body["error"])
+        self.call("PUT", "/api/settings", {"name": "Jan Novák", "street": "Dlouhá 12", "city": "Praha", "zip": "110 00",
+                                           "birth_number": "7203212676", "tax_workplace": "2001", "nace": "90.13"})
+        self.call("POST", "/api/incomes", {"date": "2025-05-04", "amount": "100000", "payer": "Pořadatel"})
+        status, body = self.call("GET", "/api/podani/dap?rok=2025&nahled=1")
+        self.assertEqual((status, body["soubor"], body["radky"][0]), (200, "Priznani-2025.xml", {"radek": "101", "popis": "Příjmy z podnikání", "hodnota": 100000}))
+        self.assertNotIn("xml", body)
+        self.assertIn("mojedane.gov.cz", body["odkaz"])
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/podani/dap?rok=2025") as r:
+            self.assertEqual(r.headers["Content-Disposition"], 'attachment; filename="Priznani-2025.xml"')
+            self.assertIn(b"<DPFDP7", r.read())
+        self.assertEqual(self.call("GET", "/api/podani/dap")[0], 400)
 
     def test_rejects_foreign_sites(self):
         status, _ = self.call("POST", "/api/contacts", {"name": "X"}, headers={"Origin": "https://evil.example"})
