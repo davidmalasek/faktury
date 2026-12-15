@@ -1,17 +1,29 @@
 # Návrh: export XML pro daňové přiznání a přehled ČSSZ
 
-Stav 14. 12. 2026, zatím neimplementováno. Faktury by připravily XML soubor, který si uživatel sám nahraje a odešle. Appka nic nepodává.
+Stav 15. 12. 2026. **Hotové jsou kroky 1 a 2** (společný základ a přehled ČSSZ, viz „Co je hotové“ níže), krok 3 (přiznání DPFO) zbývá. Faktury připraví XML soubor, který si uživatel sám odešle. Appka nic nepodává.
+
+## Co je hotové
+
+- **Krok 1:** Nastavení → Údaje pro podání (rodné číslo, kód OSSZ, VS OSVČ, finanční úřad, NACE, ID datové schránky, důvod vedlejší činnosti, podnikám od/do), uložené v `data/faktury.json`, mimo faktury. `dane.py`: `tax_base(data, rok)` (příjmy na celé koruny, paušál se stropem, výdaje také na koruny, matematicky; při skutečných výdajích `base=None`) a `activity_months(settings, rok)`. `yearlyDues` se o měsíce nemění, ale rozhodnou částku krátí `sideLimit` v `app.js` (limit − dvanáctina nahoru za každý měsíc bez činnosti), takže je zavřená první mezera níže.
+- **Krok 2:** `podani.py` (tabulka `CSSZ_FORMS`, výpočet řádků `rows()`, `build_xml()`, `cssz()`), `GET /api/podani/cssz?rok=…` (`&nahled=1` = JSON), tlačítko „XML pro ČSSZ“ s dialogem u připomínky přiznání. Testy: `tests/test_podani.py` (schéma, vzory, řádky), křížový test v `tests/test_dane_js.py`.
+- **Odchylky od původního návrhu:**
+  - ČSSZ **už zveřejnila `OSVC26`** (stránka Definice e-Podání, vzorové XML z 8. 12. 2026). Schéma je stejné jako `OSVC25`, mění se jmenný prostor `http://schemas.cssz.cz/OSVC2026` a `prizn` a `prizn/pov` jsou povinné. Appka proto umí oba roky, 2025 i 2026. Připomínka přiznání v lednu 2027 míří na rok 2026.
+  - **ePortál ČSSZ:** interaktivní formulář odesílá přímo, o načtení XML souboru nic nepíše. Nepodařilo se ověřit, proto dialog radí odeslat XML datovou zprávou do schránky e‑Podání ČSSZ (ID `5ffu6xk`, uvedené na stránce ČSSZ).
+  - Účet pro přeplatek (`pre`) se nevyplňuje: zálohy appka nezná (ř. 33 = 0), takže přeplatek nevzniká.
+  - Ř. 39 a 40 (`prizn/pov`, `elektr`) a lhůta `meldat` se odvodí z příjmů (nad 50 000 Kč = přiznání se podává, elektronicky po 1. 4.) a z tabulky lhůt v `CSSZ_FORMS`. Dialog na to upozorní.
+  - Ř. 37 (NP, dobrovolné) se nevyplňuje. Hlavní i vedlejší činnost v jednom roce appka nepodporuje (druh je jeden).
+  - Rok 2025 je v tabulce kvůli úplnosti. XML pro něj je podle XSD a pokynů, ale jeho vzorové XML od ČSSZ je zjevně neúplné (čísla nejsou podle vzorců), takže číselné řádky jsou ověřené jen proti vzoru `OSVC26`.
 
 ## Jaké formuláře platí
 
 | | za rok 2025 | za rok 2026 (podává se v roce 2027) |
 |---|---|---|
 | Finanční správa, přiznání DPFO | `DPFDP7` („od roku 2024 včetně“, tiskopis MFin 5405 vzor 29), XSD `https://adisspr.mfcr.cz/adis/jepo/schema/dpfdp7_epo2.xsd` | Zatím nic nového. Kontrola v `DPFDP7` dnes pustí jen rok 2024 nebo 2025. Pro rok 2026 se odemkne nebo vyjde nová verze, nejspíš k 1. 1. 2027. Od 1. 1. 2026 platí nový číselník činností (OKEČ/NACE). |
-| ČSSZ, přehled OSVČ | `OSVC25`, namespace `http://schemas.cssz.cz/OSVC2025`, verze 1.0 (XSD, vzorové XML, datová věta, zadání pro programátory) | `OSVC26` ještě nevyšlo, stránka ČSSZ má roky 2010 až 2025. Každý rok je nové schéma. |
+| ČSSZ, přehled OSVČ | `OSVC25`, namespace `http://schemas.cssz.cz/OSVC2025`, verze 1.0 (XSD, vzorové XML, datová věta, zadání pro programátory) | `OSVC26`, namespace `http://schemas.cssz.cz/OSVC2026` (vyšlo 8. 12. 2026). Každý rok je nové schéma, ale skoro stejné. |
 
 Kanály podání:
 - **Finanční správa:** v portálu MOJE daně jde písemnost nahrát ze souboru, zkontrolovat a odeslat (přes identitu občana nebo datovou schránku). Zdarma.
-- **ČSSZ:** XML podle schématu je e-podání pro kanály ISDS (datová zpráva do schránky ČSSZ s XML v příloze) a VREP (potřebuje certifikát). ePortál ČSSZ má vlastní interaktivní formulář. Jestli umí načíst XML, se mi ověřit nepodařilo, a ověřit se to musí před implementací. Zdarma jde určitě datová schránka (OSVČ ji má ze zákona).
+- **ČSSZ:** XML podle schématu je e-podání pro kanály ISDS (datová zpráva do schránky ČSSZ s XML v příloze) a VREP (potřebuje certifikát). ePortál ČSSZ má vlastní interaktivní formulář. Jestli umí načíst XML, se ani při implementaci ověřit nepodařilo (stránka ČSSZ píše jen o přímém odeslání z formuláře). Zdarma jde určitě datová schránka e‑Podání (ID `5ffu6xk`).
 
 ## Termíny (z oficiálních stránek)
 
@@ -59,8 +71,16 @@ Společný základ obou formulářů: **dílčí základ daně § 7 v celých ko
 
 ## Odhad a pořadí
 
-1. **Společný základ** (asi 0,5 dne): oddíl „Údaje pro podání“ v Nastavení, výpočet dílčího základu v celých korunách, výpočet měsíců výkonu. Opraví i první mezeru výše.
-2. **Přehled ČSSZ** (asi 1 den): `podani.py` pro `OSVC25`, test proti vzorovému XML od ČSSZ, tlačítko v Přehledu. Na `OSVC26` se přepne, až vyjde (obvykle prosinec až leden). Předtím ověřit, jestli ePortál XML načte, jinak návod přes datovou schránku.
+1. **Společný základ** (hotovo 15. 12. 2026): oddíl „Údaje pro podání“ v Nastavení, výpočet dílčího základu v celých korunách, výpočet měsíců výkonu. Opraví i první mezeru výše.
+2. **Přehled ČSSZ** (hotovo 15. 12. 2026): `podani.py` pro `OSVC25`, test proti vzorovému XML od ČSSZ, tlačítko v Přehledu. Na `OSVC26` se přepne, až vyjde (obvykle prosinec až leden). Předtím ověřit, jestli ePortál XML načte, jinak návod přes datovou schránku.
 3. **Přiznání DPFO** (asi 1,5 až 2 dny): víc vět a číselníků, kontroly EPO, vyzkoušet „Kontrolu písemnosti“ v MOJE daně se smyšlenými údaji.
 
 Souhlasím s tipem začít přehledem ČSSZ: je menší a nepotřebuje číselníky kromě OSSZ. Jen ř. 20 je dílčí základ z přiznání, proto krok 1 počítá základ jednou pro oba formuláře.
+
+## Pro krok 3 (přiznání DPFO)
+
+- Základ ř. 113 a ř. 37 je `dane.tax_base()`, přehled ČSSZ ho bere jako ř. 20. Nový modul pro přiznání ho má použít, ne počítat znovu. Zaokrouhlení příjmů a paušálu na koruny (matematicky) je předpoklad z pokynů „částky uveďte v celých Kč“. Přesné pravidlo pro výdaje paušálem v `DPFDP7` neověřeno, ověřit v pokynech MFin 5405 a v „Kontrole písemnosti“ v MOJE daně.
+- `Nastavení` už má finanční úřad a NACE jako volný text (bez číselníků). Chybí kód obce, titul a územní pracoviště UFO.
+- Rozšířit `podani.py` o stejný vzor jako `cssz()` (tabulka podporovaných roků, `ValueError` větou pro uživatele, náhled JSON) a endpoint `GET /api/podani/dap`. `server.py` má pro to připravený `Handler.podani`.
+- Kontrolní validátor XSD z `tests/test_podani.py` jde použít i pro `dpfdp7_epo2.xsd`, jen je schéma větší (víc `choice`/`group`, nejspíš bude potřeba jeho rozšíření).
+- Vydání nové verze (zvýšit `VERSION`) zatím neproběhlo.
