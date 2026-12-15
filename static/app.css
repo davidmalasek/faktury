@@ -221,6 +221,7 @@ select {
 .alerts:empty { display: none; }
 .alerts .notice { display: flex; gap: 10px; margin: 0; }
 .alerts .notice > .btn { margin-left: auto; align-self: center; flex: none; }
+.alerts .notice > .btn-row { display: flex; gap: 8px; margin-left: auto; align-self: center; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .card .alerts { margin: 14px 0 0; }
 .grid > .alerts { margin: 0; }
 .limit-note { font-size: 14px; font-weight: 500; margin: 10px 0 0; }
@@ -424,6 +425,7 @@ dialog {
   box-shadow: var(--shadow-pop); width: min(420px, calc(100% - 32px));
 }
 dialog[open] { animation: pop 0.22s var(--ease); }
+dialog.wide { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 48px); }
 dialog::backdrop { background: rgba(0, 0, 0, 0.32); animation: fade 0.2s; }
 @keyframes pop { from { opacity: 0; transform: scale(0.96); } }
 dialog form { padding: 22px; }
@@ -484,3 +486,8 @@ dd .linked { font-size: inherit; color: inherit; }
   .topbar, .actions, .side-actions, .toolbar, .bulkbar { display: none !important; }
   body { background: #fff; }
 }
+
+/* ---------- přehled pro ČSSZ ---------- */
+dialog .checks { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }
+dialog .checks li { margin: 0 0 6px; }
+dialog .form-actions a.btn { text-decoration: none; }

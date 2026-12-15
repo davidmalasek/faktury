@@ -413,6 +413,8 @@ async function viewDashboard(params) {
       months: byMonth.map((list, m) => ({ value: sum(list), count: list.length, href: `#/faktury?rok=${year}&mesic=${m + 1}` })),
     });
     if (customers.length) barList($('#customers'), customers);
+    const cssz = $('[data-cssz]');
+    if (cssz) cssz.onclick = () => attempt(() => csszDialog(taxReturn.year), cssz);
     const filed = $('[data-filed]');
     if (filed) filed.onclick = () => attempt(async () => {
       await api('settings', { method: 'PUT', body: { tax_return_filed: taxReturn.year } });
@@ -626,8 +628,42 @@ function taxReturnAlert(t, { active, incomes, settings }) {
     level, icon: level === 'info' ? '📅' : undefined, label: `Daňové přiznání za rok ${year}`,
     text: `podej ho elektronicky do ${Fmt.date(t.due)} (${when}). Daň podle Faktur vychází na ${Fmt.money0(tax)}${tax ? ', zaplať ji do stejného dne' : ''}.`
       + (received <= TAX_RETURN_MIN ? ` Při příjmech do ${Fmt.money0(TAX_RETURN_MIN)} za rok (a bez jiných příjmů) ho podávat nemusíš.` : ''),
-    action: '<button type="button" class="btn" data-filed>Hotovo</button>',
+    action: '<span class="btn-row"><button type="button" class="btn" data-cssz>XML pro ČSSZ</button><button type="button" class="btn" data-filed>Hotovo</button></span>',
   };
+}
+
+/** Řádky, které ukazuje náhled přehledu pro ČSSZ, než se XML stáhne. */
+const CSSZ_SHOWN = ['20', '25', '28', '32.1', '34'];
+
+/**
+ * Přehled pro ČSSZ za rok: ukáže hlavní čísla a co zkontrolovat, odkaz na stažení XML a jak ho odeslat.
+ * Chybějící údaje nebo rok bez formuláře se ohlásí větou (api() vyhodí chybu).
+ */
+async function csszDialog(year) {
+  const o = await api(`podani/cssz?rok=${year}&nahled=1`);
+  const dialog = document.createElement('dialog');
+  dialog.className = 'wide';
+  dialog.setAttribute('aria-labelledby', 'cssz-title');
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2 id="cssz-title">Přehled pro ČSSZ za rok ${esc(o.rok)}</h2>
+      <p class="muted" style="margin:0">Faktury z tvých údajů připravily soubor XML. Nic se neodesílá, to uděláš sám.</p>
+      <dl class="dues-list">${o.radky.filter(r => CSSZ_SHOWN.includes(r.radek)).map(r => `
+        <div><dt>${esc(r.popis)}<span>řádek ${esc(r.radek)}</span></dt><dd>${Fmt.money0(r.hodnota)}</dd></div>`).join('')}
+      </dl>
+      <h3 style="margin:18px 0 6px">Před odesláním zkontroluj</h3>
+      <ul class="checks">${o.kontrola.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+      <p class="hint">Odeslání: ze své datové schránky pošli stažený soubor jako přílohu datové zprávy do datové schránky e‑Podání ČSSZ
+        (ID <b>${esc(o.schranka)}</b>). <a href="${esc(o.odkaz)}" target="_blank" rel="noopener">Další informace od ČSSZ</a></p>
+      <div class="form-actions">
+        <button type="button" class="btn" data-cancel>Zavřít</button>
+        <a class="btn primary" href="/api/podani/cssz?rok=${esc(o.rok)}" download="${esc(o.soubor)}">Stáhnout XML</a>
+      </div>
+    </form>`;
+  document.body.append(dialog);
+  $('[data-cancel]', dialog).onclick = () => dialog.close();
+  dialog.addEventListener('close', () => dialog.remove());
+  dialog.showModal();
 }
 
 // ---------- faktury: seznam ----------
