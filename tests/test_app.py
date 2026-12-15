@@ -713,6 +713,53 @@ class TaxReturnTests(TempData):
             self.assertEqual(dane.tax_return(data, date(2028, 2, 1))["year"], 2027)
 
 
+class TaxBaseTests(TempData):
+    """Společný základ pro podání: příjmy v celých korunách, paušál a měsíce podnikání (dane.py)."""
+
+    def add(self, data, number, total, paid, **extra):
+        inv = db.save_invoice(data, invoice(number, issue=f"{paid[:4]}-01-10", due=f"{paid[:4]}-01-24",
+                                            items=[{"description": "Práce", "quantity": 1, "price": total}], **extra))
+        db.set_status(data, inv["id"], "paid", paid)
+        return inv
+
+    def test_base_is_income_minus_flat_rate_in_whole_crowns(self):
+        with db.open_data(True) as data:
+            self.add(data, "1", 100000.4, "2025-12-30")  # patří do roku 2025 podle data zaplacení
+            self.add(data, "2", 50000.4, "2026-01-02")
+            self.add(data, "3", 100.5, "2026-06-01")
+            db.save_income(data, {"date": "2026-02-02", "amount": "0.3", "payer": "Pořadatel"})
+            db.save_settings(data, {"expense_rate": "60"})
+            # příjmy 50 000,4 + 100,5 + 0,3 = 50 101,2 → 50 101; paušál 60 % = 30 060,6 → 30 061
+            self.assertEqual(dane.tax_base(data, 2026), {"income": 50101, "rate": 60, "expenses": 30061, "base": 20040, "actual_expenses": False})
+            self.assertEqual(dane.tax_base(data, 2025)["income"], 100000)
+            self.assertEqual(dane.tax_base(data, 2024)["base"], 0)
+            db.save_settings(data, {"expense_rate": "0"})
+            self.assertEqual(dane.tax_base(data, 2026), {"income": 50101, "rate": 0, "expenses": None, "base": None, "actual_expenses": True})
+
+    def test_flat_rate_has_a_cap(self):
+        with db.open_data(True) as data:
+            self.add(data, "1", 2000000, "2026-05-05")
+            for rate, expenses in ((60, 1200000), (80, 1600000), (40, 800000)):
+                db.save_settings(data, {"expense_rate": str(rate)})
+                self.assertEqual(dane.tax_base(data, 2026)["expenses"], expenses)
+
+    def test_deposits_count_once(self):
+        """Záloha se počítá při zaplacení, konečná faktura jen zbytek po zálohách."""
+        with db.open_data(True) as data:
+            deposit = self.add(data, "Z1", 4000, "2026-02-01", kind="proforma")
+            final = db.save_invoice(data, invoice("2", issue="2026-03-01", due="2026-03-15", deposits=[deposit["id"]],
+                                                  items=[{"description": "Práce", "quantity": 1, "price": 10000}]))
+            db.set_status(data, final["id"], "paid", "2026-03-20")
+            self.assertEqual(dane.tax_base(data, 2026)["income"], 10000)
+
+    def test_activity_months(self):
+        self.assertEqual(dane.activity_months({}, 2026), list(range(1, 13)))
+        self.assertEqual(dane.activity_months({"activity_start": "2026-03-10"}, 2026), list(range(3, 13)))
+        self.assertEqual(dane.activity_months({"activity_start": "2025-05-01", "activity_end": "2026-02-28"}, 2026), [1, 2])
+        self.assertEqual(dane.activity_months({"activity_start": "2027-01-01"}, 2026), [])
+        self.assertEqual(dane.activity_months({"activity_end": "2025-12-31"}, 2026), [])
+
+
 class ServerTests(TempData):
     def setUp(self):
         super().setUp()

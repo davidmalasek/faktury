@@ -1,13 +1,17 @@
-"""Připomínka daňového přiznání. Lhůta je daná zákonem a platí každý rok stejně:
+"""Připomínka daňového přiznání a společný základ pro podání: lhůta je daná zákonem a platí každý rok stejně:
 do 1. 4., elektronicky do 1. 5. (OSVČ má datovou schránku, takže podává elektronicky).
-Když konec lhůty připadne na víkend nebo svátek, posune se na nejbližší pracovní den."""
+Když konec lhůty připadne na víkend nebo svátek, posune se na nejbližší pracovní den.
+Dílčí základ daně § 7 a měsíce podnikání počítá jen tenhle soubor, aby vyšly v celých korunách
+stejně v přehledu ČSSZ i v přiznání."""
 from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 import db
 
 # Státní svátky s pevným datem; Velký pátek a Velikonoční pondělí se počítají.
 HOLIDAYS = ((1, 1), (5, 1), (5, 8), (7, 5), (7, 6), (9, 28), (10, 28), (11, 17), (12, 24), (12, 25), (12, 26))
 SHOW_AFTER_DUE = 60  # neodkliknutá připomínka zmizí 60 dní po termínu
+EXPENSE_CAPS = {80: 1_600_000, 60: 1_200_000, 40: 800_000}  # strop paušálních výdajů za rok (stejně jako v app.js)
 
 
 def easter(year):
@@ -62,3 +66,43 @@ def tax_return(data, today=None):
     season = today <= due + timedelta(days=SHOW_AFTER_DUE) and _active(data, year)
     return {"year": year, "paper": paper.isoformat(), "due": due.isoformat(), "filed": filed,
             "season": season, "show": season and not filed}
+
+
+# ---------- základ pro podání ----------
+
+def _whole(d):
+    """Na celé koruny, od půlky nahoru."""
+    return int(Decimal(d).quantize(Decimal(1), ROUND_HALF_UP))
+
+
+def activity_months(settings, year):
+    """Měsíce roku `year` (čísla 1 až 12), ve kterých podnikám. Bez dat v nastavení je to celý rok.
+    Stejně počítá activityMonths v app.js."""
+    start, end, y = settings.get("activity_start") or "", settings.get("activity_end") or "", str(year)
+    if start[:4] > y or (end and end[:4] < y):
+        return []
+    first = int(start[5:7]) if start[:4] == y else 1
+    last = int(end[5:7]) if end[:4] == y else 12
+    return list(range(first, last + 1))
+
+
+def received(data, year):
+    """Příjmy za rok podle data přijetí platby: zaplacené faktury a zálohy, u konečné faktury jen zbytek po
+    zálohách, a příjmy bez faktury. Stejně jako receivedIn v app.js."""
+    y = str(year)
+    paid = (Decimal(str(db.to_pay(inv))) for inv in data["invoices"]
+            if inv["status"] == "paid" and (inv.get("paid_date") or "").startswith(y))
+    other = (Decimal(str(i["amount"])) for i in data["incomes"] if i["date"].startswith(y))
+    return sum(paid, Decimal(0)) + sum(other, Decimal(0))
+
+
+def tax_base(data, year):
+    """Dílčí základ daně z podnikání (§ 7) za rok v celých korunách: příjmy zaokrouhlené na koruny minus výdaje.
+    Platí pro přehled ČSSZ (ř. 20) i přiznání (ř. 37). Výdaje jsou paušál (nejvýš strop). Při skutečných výdajích
+    je `actual_expenses` pravda a základ se z příjmů nedá určit, protože appka výdaje nezná (base je pak None)."""
+    rate = int(db.get_settings(data)["expense_rate"])
+    income = _whole(received(data, year))
+    if not rate:
+        return {"income": income, "rate": 0, "expenses": None, "base": None, "actual_expenses": True}
+    expenses = _whole(min(Decimal(income) * rate / 100, Decimal(EXPENSE_CAPS[rate])))
+    return {"income": income, "rate": rate, "expenses": expenses, "base": max(0, income - expenses), "actual_expenses": False}
